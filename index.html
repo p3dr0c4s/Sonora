@@ -6,7 +6,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#11120f">
 
-  <meta name="description" content="Organize seus instrumentos e acompanhe sua evolução musical com o SONORA.">
+  <meta name="description" content="Organize instrumentos, estudos, metas, bandas, shows e setlists com o SONORA.">
+  <meta name="application-name" content="SONORA">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta property="og:title" content="SONORA | Gestão musical">
+  <meta property="og:description" content="Estudo, instrumentos, metas, shows e setlists em um só lugar.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
 
   <title>SONORA | Gestão musical</title>
 
@@ -32,6 +42,10 @@
 
         <a href="#instruments" id="instrumentsLink">
           Instrumentos
+        </a>
+
+        <a href="#band" id="bandLink">
+          Banda
         </a>
 
         <a href="#studies">
@@ -486,6 +500,147 @@
 
         </section>
 
+        <!-- BAND AND SHOWS -->
+
+        <section class="section" id="band">
+          <div class="section-header">
+            <h2>Banda e shows</h2>
+            <p>
+              Organize os detalhes de cada apresentação, a setlist, o clique
+              e toda a infraestrutura necessária no palco.
+            </p>
+          </div>
+
+          <div class="show-overview cards" aria-label="Resumo dos shows">
+            <div class="stat-card">
+              <p>Próximos shows</p>
+              <h2 id="upcomingShowCount">0</h2>
+            </div>
+            <div class="stat-card">
+              <p>Em preparação</p>
+              <h2 id="preparationShowCount">0</h2>
+            </div>
+            <div class="stat-card">
+              <p>Músicas na próxima setlist</p>
+              <h2 id="setlistSongCount">0</h2>
+            </div>
+          </div>
+
+          <div class="show-tools">
+            <input
+              type="search"
+              id="showSearch"
+              placeholder="Buscar show por evento, banda ou local..."
+              aria-label="Buscar shows"
+            >
+            <select id="showStatusFilter" aria-label="Filtrar shows por situação">
+              <option value="Todos">Todas as situações</option>
+              <option value="Planejado">Planejado</option>
+              <option value="Confirmado">Confirmado</option>
+              <option value="Concluido">Concluído</option>
+              <option value="Cancelado">Cancelado</option>
+            </select>
+            <button type="button" class="btn btn-secondary" id="exportShowsCsvButton">
+              Exportar agenda CSV
+            </button>
+          </div>
+
+          <form id="showForm" class="form-card">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="showBand">Banda / projeto</label>
+                <input type="text" id="showBand" placeholder="Ex: Quarteto Aurora">
+              </div>
+
+              <div class="form-group">
+                <label for="showStatus">Situação do show</label>
+                <select id="showStatus">
+                  <option value="Planejado">Planejado</option>
+                  <option value="Confirmado">Confirmado</option>
+                  <option value="Concluido">Concluído</option>
+                  <option value="Cancelado">Cancelado</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="showName">Nome do evento *</label>
+                <input type="text" id="showName" placeholder="Ex: Festival da Cidade" required>
+              </div>
+
+              <div class="form-group">
+                <label for="showDate">Data *</label>
+                <input type="date" id="showDate" required>
+              </div>
+
+              <div class="form-group">
+                <label for="showVenue">Local do show *</label>
+                <input type="text" id="showVenue" placeholder="Ex: Casa de Música / São Paulo - SP" required>
+              </div>
+
+              <div class="form-group">
+                <label for="showTime">Horário da apresentação</label>
+                <input type="time" id="showTime">
+              </div>
+
+              <div class="form-group">
+                <label for="showLoadIn">Carga e montagem</label>
+                <input type="text" id="showLoadIn" placeholder="Ex: 17h30">
+              </div>
+
+              <div class="form-group">
+                <label for="showSoundcheck">Passagem de som</label>
+                <input type="text" id="showSoundcheck" placeholder="Ex: 18h30">
+              </div>
+            </div>
+
+            <div class="show-setlist-header">
+              <div>
+                <span class="panel-eyebrow">SETLIST</span>
+                <h3>Músicas e tempo</h3>
+              </div>
+              <button type="button" class="btn btn-secondary" id="addSetlistSong">+ Adicionar música</button>
+            </div>
+            <div id="setlistEditor" class="setlist-editor"></div>
+
+            <div class="show-equipment-grid">
+              <div class="form-group">
+                <label for="showInstruments">Instrumentos</label>
+                <textarea id="showInstruments" rows="3" placeholder="Ex: 2 guitarras, baixo, teclado, pedalboard"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="showCables">Cabos e conexões</label>
+                <textarea id="showCables" rows="3" placeholder="Ex: 6 P10, 2 XLR, 1 powercon, adaptadores"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="showMicrophones">Microfones</label>
+                <textarea id="showMicrophones" rows="3" placeholder="Ex: vocal SM58, kick Beta 52A, overheads"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="showDrums">Bateria e percussão</label>
+                <textarea id="showDrums" rows="3" placeholder="Ex: bateria de 5 peças, pratos, bumbo, cajon"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="showBackline">Backline e acessórios</label>
+                <textarea id="showBackline" rows="3" placeholder="Ex: 2 amplificadores, stand, palco, régua de energia"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="showChecklist">Checklist de transporte</label>
+                <textarea id="showChecklist" rows="3" placeholder="Ex: instrumentos, estantes, acessórios e itens pessoais"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="showNotes">Observações gerais</label>
+                <textarea id="showNotes" rows="3" placeholder="Ex: entrada lateral, van no loading, itens pessoais"></textarea>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn" id="saveShowButton">+ Adicionar show</button>
+            </div>
+          </form>
+
+          <div id="showList" class="show-list"></div>
+        </section>
+
         <!-- PRACTICE GOALS -->
 
         <section class="section" id="goals">
@@ -655,6 +810,20 @@
 
           </div>
 
+          <section class="practice-playlist" aria-labelledby="practicePlaylistTitle">
+            <div class="practice-playlist-header">
+              <div>
+                <span class="panel-eyebrow">TREINO DE ANDAMENTO</span>
+                <h3 id="practicePlaylistTitle">Playlist para praticar BPM</h3>
+                <p>
+                  Escolha uma faixa para preparar uma sessão com metrônomo.
+                  Os BPM são aproximados e podem variar conforme a versão.
+                </p>
+              </div>
+            </div>
+            <div id="practicePlaylist" class="practice-playlist-list"></div>
+          </section>
+
         </section>
 
         <!-- STUDY HISTORY -->
@@ -697,7 +866,7 @@
                 <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg>
               </span>
               <h3>Backup completo</h3>
-              <p>Baixe instrumentos, sessões e metas em um arquivo JSON.</p>
+              <p>Baixe instrumentos, sessões, metas e shows em um arquivo JSON.</p>
               <button type="button" class="btn" id="exportBackupButton">Exportar backup JSON</button>
             </article>
 

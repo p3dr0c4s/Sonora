@@ -10,6 +10,21 @@ O SONORA é uma aplicação de página única composta por HTML, CSS e JavaScrip
 - `style.css`: identidade visual, componentes e adaptações para telas menores.
 - `script.js`: estado da aplicação, eventos da interface, cronômetro, estatísticas e persistência.
 - `data-tools.js`: utilitários isolados para baixar arquivos e ler arquivos JSON.
+- `manifest.webmanifest`, `sw.js` e `icon.svg`: metadados de instalação, cache offline e ícone.
+
+## Mapa de navegação do código
+
+Use os títulos de seção para localizar as áreas no editor:
+
+- `script.js`: `STORAGE`, `ELEMENTS`, `DATE HELPERS`, temporizador, estatísticas,
+  histórico, instrumentos, metas, `BAND AND SHOWS`, `BACKUP AND EXPORT`,
+  `NAVIGATION` e `INITIALIZATION`.
+- `index.html`: navegação lateral, `DASHBOARD VIEW`, `INSTRUMENTS`,
+  `BAND AND SHOWS`, metas, sessões, evolução, dados e detalhes do instrumento.
+- `style.css`: variáveis e layout, componentes, instrumentos, visão geral,
+  formulário de shows/setlist e regras responsivas.
+- `data-tools.js`: exportação JSON/CSV e leitura de backups.
+- `tests/sonora.test.js`: testes do cronômetro, estatísticas e ciclo de backup.
 
 ## Persistência
 
@@ -21,12 +36,13 @@ O estado é armazenado no `localStorage` da origem atual:
 | `sonora_sessions` | Histórico de sessões de estudo |
 | `sonora_practice_goals` | Meta semanal geral e metas por instrumento |
 | `sonora_active_session` | Estado temporário do cronômetro e plano da prática em andamento |
+| `sonora_shows` | Agenda de apresentações, setlists e infraestrutura técnica |
 
 O armazenamento é local ao perfil do navegador. Não há sincronização entre origens, dispositivos ou perfis. Erros de leitura são informados e bloqueiam gravações na chave afetada para evitar sobrescrever dados que não puderam ser recuperados. A importação de um backup validado pode reparar esses dados.
 
 ## Sessões e estatísticas
 
-Uma prática pode ser livre ou planejada. A prática planejada exige instrumento, objetivo e conteúdo antes de iniciar; na prática livre esses detalhes podem ser adicionados ao finalizar. O estado do cronômetro e o plano são persistidos separadamente do histórico para recuperar sessões ativas ou pausadas após uma atualização. Ao salvar ou redefinir a prática, esse estado temporário é removido.
+Uma prática pode ser livre ou planejada. A prática planejada exige instrumento, objetivo e conteúdo antes de iniciar; na prática livre esses detalhes podem ser adicionados ao finalizar. A playlist de estudo apresenta dez faixas com BPM de referência e pode preencher um plano de treino com a faixa escolhida. O estado do cronômetro e o plano são persistidos separadamente do histórico para recuperar sessões ativas ou pausadas após uma atualização. Ao salvar ou redefinir a prática, esse estado temporário é removido.
 
 A duração é medida com base no relógio (`Date.now()`), e as sessões são salvas no histórico com instrumento, modo, duração, conteúdo e reflexão. As estatísticas são calculadas no navegador a partir das sessões e metas salvas; limites de dias e semanas usam o calendário local para respeitar mudanças de horário de verão. Não há serviço remoto ou cálculo no servidor.
 
@@ -44,11 +60,12 @@ O backup JSON usa um formato versionado:
   "goals": {
     "weekly": 0,
     "instruments": {}
-  }
+  },
+  "shows": []
 }
 ```
 
-A restauração valida o formato e os dados antes de gravá-los, pede confirmação e baixa uma cópia do estado atual. A gravação tenta restaurar os valores anteriores se uma das operações falhar. O leitor de JSON rejeita arquivos acima de 50 MB. O CSV é uma exportação somente de sessões e neutraliza valores que poderiam ser interpretados como fórmulas por planilhas.
+A restauração valida o formato e os dados antes de gravá-los, pede confirmação e baixa uma cópia do estado atual. A gravação tenta restaurar os valores anteriores se uma das operações falhar. O leitor de JSON rejeita arquivos acima de 50 MB. As exportações CSV incluem sessões, agenda e setlists e neutralizam valores que poderiam ser interpretados como fórmulas por planilhas.
 
 Os arquivos exportados são dados do usuário: devem permanecer fora do controle de versão e ser guardados com cuidado.
 

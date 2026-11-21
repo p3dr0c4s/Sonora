@@ -478,6 +478,242 @@ input[type="file"]::file-selector-button {
 }
 
 /* =====================================
+   BAND AND SHOWS
+===================================== */
+
+.show-setlist-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 28px 0 12px;
+}
+
+.show-setlist-header h3 {
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: 15px;
+}
+
+.setlist-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.setlist-row {
+  display: grid;
+  grid-template-columns: 34px minmax(160px, 1.5fr) 78px 78px 90px minmax(130px, 1fr) 38px;
+  gap: 8px;
+  align-items: end;
+}
+
+.setlist-order,
+.setlist-remove {
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: #141510;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.setlist-remove {
+  color: #e5a49d;
+  cursor: pointer;
+}
+
+.setlist-row .form-group {
+  gap: 5px;
+}
+
+.setlist-row input,
+.setlist-row select {
+  min-height: 43px;
+  padding: 9px 10px;
+}
+
+.show-equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.show-overview.cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 18px;
+}
+
+.show-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px auto;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.show-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 26px;
+  margin-bottom: 7px;
+  padding: 5px 8px;
+  color: var(--text-soft);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+}
+
+.show-status.confirmado {
+  color: #acd0aa;
+  border-color: rgba(141, 169, 138, .35);
+}
+
+.show-status.concluido {
+  color: #bbbda9;
+  border-color: var(--border-light);
+}
+
+.show-status.cancelado {
+  color: #e5a49d;
+  border-color: rgba(201, 120, 110, .35);
+}
+
+.show-list {
+  display: grid;
+  gap: 13px;
+}
+
+.show-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.show-card-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.show-card-date {
+  color: var(--accent-light);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.show-card h3 {
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+.show-card-venue {
+  color: var(--muted);
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.show-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.show-card-actions .btn {
+  min-height: 34px;
+  padding: 7px 11px;
+}
+
+.show-card-body {
+  display: grid;
+  grid-template-columns: minmax(250px, 1.15fr) minmax(0, 1fr);
+  gap: 22px;
+  padding: 18px 20px 20px;
+}
+
+.show-detail-block h4,
+.show-setlist-view h4 {
+  margin-bottom: 11px;
+  color: var(--text-soft);
+  font-size: 11px;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+
+.show-detail-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.show-detail-item {
+  padding: 10px 11px;
+  background: #141510;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+}
+
+.show-detail-item span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-bottom: 3px;
+}
+
+.show-detail-item strong,
+.show-detail-item p {
+  white-space: pre-wrap;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.show-setlist-table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  overflow: hidden;
+}
+
+.show-setlist-row {
+  display: grid;
+  grid-template-columns: 34px minmax(120px, 1fr) 58px 52px minmax(90px, .7fr);
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.show-setlist-row:last-child {
+  border-bottom: 0;
+}
+
+.show-setlist-row.header {
+  color: var(--muted);
+  background: #141510;
+  font-size: 9px;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+}
+
+.show-setlist-row .click-on {
+  color: var(--accent-light);
+}
+
+/* =====================================
    BUTTONS
 ===================================== */
 
@@ -733,6 +969,97 @@ button:disabled {
   margin-top: 13px;
 }
 
+.practice-playlist {
+  margin-top: 16px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.practice-playlist-header {
+  margin-bottom: 18px;
+}
+
+.practice-playlist-header h3 {
+  margin: 4px 0 6px;
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+.practice-playlist-header p {
+  max-width: 650px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.practice-playlist-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.practice-track {
+  min-width: 0;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+}
+
+.practice-track-bpm {
+  color: var(--accent-light);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.practice-track-bpm span {
+  display: block;
+  color: var(--muted);
+  font-family: var(--font-main);
+  font-size: 9px;
+  letter-spacing: .5px;
+}
+
+.practice-track-info {
+  min-width: 0;
+}
+
+.practice-track-info h4 {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.practice-track-info p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.practice-track-speed {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--text-soft);
+  font-size: 9px;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+}
+
+.practice-track .btn {
+  min-height: 34px;
+  padding: 7px 10px;
+  white-space: nowrap;
+}
+
 /* =====================================
    STUDY HISTORY
 ===================================== */
@@ -898,6 +1225,12 @@ button:disabled {
 }
 
 @media (max-width: 760px) {
+  .show-tools,
+  .show-overview.cards,
+  .practice-playlist-list {
+    grid-template-columns: 1fr;
+  }
+
   .activity {
     grid-template-columns: 1fr;
   }
@@ -916,6 +1249,10 @@ button:disabled {
 }
 
 @media (max-width: 650px) {
+  .practice-playlist {
+    padding: 18px;
+  }
+
   .app {
     flex-direction: column;
   }
@@ -1718,6 +2055,92 @@ button:disabled {
 .data-tool-card h3 {
   font-family: var(--font-display);
   font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .show-card-body {
+    grid-template-columns: 1fr;
+  }
+
+  .setlist-row {
+    grid-template-columns: 34px minmax(150px, 1fr) 72px 72px 82px 38px;
+  }
+
+  .setlist-row .setlist-instrument {
+    grid-column: 2 / 4;
+  }
+
+  .setlist-row .setlist-notes {
+    grid-column: 4 / 6;
+  }
+}
+
+@media (max-width: 760px) {
+  .show-equipment-grid,
+  .show-detail-list {
+    grid-template-columns: 1fr;
+  }
+
+  .show-card-header {
+    grid-template-columns: 1fr;
+  }
+
+  .show-card-actions {
+    flex-wrap: wrap;
+  }
+
+  .setlist-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .setlist-row > .setlist-order {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 34px;
+  }
+
+  .setlist-row > .form-group:nth-child(2),
+  .setlist-row > .setlist-instrument,
+  .setlist-row > .setlist-notes {
+    grid-column: 1 / -1;
+  }
+
+  .setlist-row > .form-group:nth-child(2) {
+    grid-row: 2;
+  }
+
+  .setlist-row > .form-group:nth-child(3) {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .setlist-row > .form-group:nth-child(4) {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .setlist-row > .setlist-instrument {
+    grid-row: 4;
+  }
+
+  .setlist-row > .setlist-notes {
+    grid-row: 5;
+  }
+
+  .setlist-row > .setlist-remove {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .show-setlist-row {
+    grid-template-columns: 28px minmax(100px, 1fr) 46px;
+  }
+
+  .show-setlist-row span:nth-child(4),
+  .show-setlist-row span:nth-child(5) {
+    display: none;
+  }
 }
 
 .data-tool-card p {

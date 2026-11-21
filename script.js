@@ -8,6 +8,7 @@ const INSTRUMENTS_KEY = "sonora_instruments";
 const SESSIONS_KEY = "sonora_sessions";
 const GOALS_KEY = "sonora_practice_goals";
 const ACTIVE_SESSION_KEY = "sonora_active_session";
+const SHOWS_KEY = "sonora_shows";
 
 let noticeTimeout = null;
 
@@ -47,7 +48,8 @@ const STORAGE_LABELS = {
   [INSTRUMENTS_KEY]: "instrumentos",
   [SESSIONS_KEY]: "sessões",
   [GOALS_KEY]: "metas",
-  [ACTIVE_SESSION_KEY]: "prática em andamento"
+  [ACTIVE_SESSION_KEY]: "prática em andamento",
+  [SHOWS_KEY]: "shows"
 };
 
 function loadData(key) {
@@ -74,6 +76,7 @@ function loadData(key) {
 
 let instruments = loadData(INSTRUMENTS_KEY);
 let sessions = loadData(SESSIONS_KEY);
+let shows = loadData(SHOWS_KEY);
 
 function loadGoals() {
   try {
@@ -159,6 +162,20 @@ function saveGoals() {
   }
 }
 
+function saveShows(nextShows = shows) {
+  if (!canWriteStorageKey(SHOWS_KEY)) return false;
+
+  try {
+    localStorage.setItem(SHOWS_KEY, JSON.stringify(nextShows));
+    shows = nextShows;
+    return true;
+  } catch (error) {
+    console.error(error);
+    showNotice("Não foi possível salvar os shows.", "error");
+    return false;
+  }
+}
+
 function canWriteStorageKey(key) {
   if (!storageReadErrors.has(key)) return true;
 
@@ -191,6 +208,20 @@ const sessionDifficulty = document.getElementById("sessionDifficulty");
 const sessionNotes = document.getElementById("sessionNotes");
 const cancelSessionDetails = document.getElementById("cancelSessionDetails");
 const timerControls = document.querySelector(".timer-controls");
+const practicePlaylistElement = document.getElementById("practicePlaylist");
+
+const PRACTICE_PLAYLIST = Object.freeze([
+  { title: "Hallelujah", artist: "Jeff Buckley", bpm: 56 },
+  { title: "Let It Be", artist: "The Beatles", bpm: 71 },
+  { title: "Wonderwall", artist: "Oasis", bpm: 87 },
+  { title: "Back in Black", artist: "AC/DC", bpm: 92 },
+  { title: "Another One Bites the Dust", artist: "Queen", bpm: 110 },
+  { title: "Billie Jean", artist: "Michael Jackson", bpm: 117 },
+  { title: "Seven Nation Army", artist: "The White Stripes", bpm: 124 },
+  { title: "Feel Good Inc.", artist: "Gorillaz", bpm: 139 },
+  { title: "Don't Stop Me Now", artist: "Queen", bpm: 156 },
+  { title: "Take On Me", artist: "a-ha", bpm: 169 }
+]);
 
 const instrumentForm = document.getElementById("instrumentForm");
 const instrumentList = document.getElementById("instrumentList");
@@ -608,6 +639,96 @@ if (sessionMode) {
     if (plannedObjective) plannedObjective.required = isPlanned;
     if (plannedContent) plannedContent.required = isPlanned;
   });
+}
+
+function getPracticeTempoLabel(bpm) {
+  if (bpm < 80) return "Lento";
+  if (bpm < 130) return "Moderado";
+  return "Rápido";
+}
+
+function renderPracticePlaylist() {
+  if (!practicePlaylistElement) return;
+  practicePlaylistElement.replaceChildren();
+
+  PRACTICE_PLAYLIST.forEach(song => {
+    const track = document.createElement("article");
+    track.className = "practice-track";
+
+    const tempo = document.createElement("strong");
+    tempo.className = "practice-track-bpm";
+    tempo.textContent = String(song.bpm);
+    const bpmLabel = document.createElement("span");
+    bpmLabel.textContent = "BPM";
+    tempo.appendChild(bpmLabel);
+
+    const information = document.createElement("div");
+    information.className = "practice-track-info";
+    const title = document.createElement("h4");
+    title.textContent = song.title;
+    const artist = document.createElement("p");
+    artist.textContent = song.artist;
+    const speed = document.createElement("span");
+    speed.className = "practice-track-speed";
+    speed.textContent = getPracticeTempoLabel(song.bpm);
+    information.append(title, artist, speed);
+
+    const prepareButton = document.createElement("button");
+    prepareButton.type = "button";
+    prepareButton.className = "btn btn-secondary";
+    prepareButton.textContent = "Preparar sessão";
+    prepareButton.setAttribute(
+      "aria-label",
+      `Preparar sessão de ${song.title} a ${song.bpm} BPM`
+    );
+    prepareButton.addEventListener("click", () => preparePlaylistPractice(song));
+
+    track.append(tempo, information, prepareButton);
+    practicePlaylistElement.appendChild(track);
+  });
+}
+
+function preparePlaylistPractice(song) {
+  if (sessionActive) {
+    showNotice("Finalize ou reinicie a prática atual antes de escolher uma faixa.", "error");
+    return;
+  }
+
+  if (sessionMode) {
+    sessionMode.value = "planned";
+    sessionMode.dispatchEvent(new Event("change"));
+  }
+
+  if (plannedObjective) {
+    plannedObjective.value = `Treinar ${song.title} em ${song.bpm} BPM`;
+  }
+  if (plannedContent) {
+    plannedContent.value =
+      `Faixa: ${song.title} — ${song.artist}. Use um metrônomo em ${song.bpm} BPM, ` +
+      "mantenha o pulso estável e aumente o andamento aos poucos quando estiver confortável.";
+  }
+  if (plannedInstrument) {
+    const selectedInstrument = instruments.find(
+      instrument => String(instrument.id) === plannedInstrument.value
+    );
+    if (!selectedInstrument) {
+      plannedInstrument.value = instruments.length === 1
+        ? String(instruments[0].id)
+        : "";
+    }
+  }
+
+  document.getElementById("studies")?.scrollIntoView({ behavior: "smooth" });
+  if (instruments.length === 0) {
+    showNotice("Plano preenchido. Cadastre um instrumento para iniciar a prática planejada.", "error");
+    return;
+  }
+  if (plannedInstrument && !plannedInstrument.value) {
+    plannedInstrument.focus();
+    showNotice("Plano preenchido. Selecione o instrumento antes de iniciar.");
+    return;
+  }
+  showNotice("Plano preenchido. Inicie o cronômetro quando estiver pronto.");
 }
 
 updateTimerDisplay();
@@ -2103,6 +2224,583 @@ function renderMaintenance(instrument) {
   });
 }
 
+// ---------- BAND AND SHOWS ----------
+
+const showForm = document.getElementById("showForm");
+const showList = document.getElementById("showList");
+const setlistEditor = document.getElementById("setlistEditor");
+const addSetlistSongButton = document.getElementById("addSetlistSong");
+const saveShowButton = document.getElementById("saveShowButton");
+const showSearch = document.getElementById("showSearch");
+const showStatusFilter = document.getElementById("showStatusFilter");
+let editingShowId = null;
+let nextSetlistRowId = 0;
+
+function createSetlistRow(song = {}) {
+  if (!setlistEditor) return;
+
+  const rowId = `setlist-row-${++nextSetlistRowId}`;
+  const row = document.createElement("div");
+  row.className = "setlist-row";
+
+  const order = document.createElement("span");
+  order.className = "setlist-order";
+  order.textContent = String(setlistEditor.children.length + 1).padStart(2, "0");
+
+  const titleGroup = document.createElement("div");
+  titleGroup.className = "form-group";
+  const titleLabel = document.createElement("label");
+  titleLabel.htmlFor = `${rowId}-title`;
+  titleLabel.textContent = "Música";
+  const titleInput = document.createElement("input");
+  titleInput.id = `${rowId}-title`;
+  titleInput.type = "text";
+  titleInput.className = "setlist-title";
+  titleInput.placeholder = "Nome da música";
+  titleInput.value = song.title || "";
+  titleGroup.append(titleLabel, titleInput);
+
+  const bpmGroup = document.createElement("div");
+  bpmGroup.className = "form-group";
+  const bpmLabel = document.createElement("label");
+  bpmLabel.htmlFor = `${rowId}-bpm`;
+  bpmLabel.textContent = "BPM";
+  const bpmInput = document.createElement("input");
+  bpmInput.id = `${rowId}-bpm`;
+  bpmInput.type = "number";
+  bpmInput.className = "setlist-bpm";
+  bpmInput.min = "1";
+  bpmInput.max = "300";
+  bpmInput.placeholder = "120";
+  bpmInput.value = song.bpm || "";
+  bpmGroup.append(bpmLabel, bpmInput);
+
+  const clickGroup = document.createElement("div");
+  clickGroup.className = "form-group";
+  const clickLabel = document.createElement("label");
+  clickLabel.htmlFor = `${rowId}-click`;
+  clickLabel.textContent = "Clique";
+  const clickSelect = document.createElement("select");
+  clickSelect.id = `${rowId}-click`;
+  clickSelect.className = "setlist-click";
+  [
+    ["não", "Não"],
+    ["sim", "Sim"]
+  ].forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    clickSelect.appendChild(option);
+  });
+  clickSelect.value = song.click === "sim" ? "sim" : "não";
+  clickGroup.append(clickLabel, clickSelect);
+
+  const instrumentGroup = document.createElement("div");
+  instrumentGroup.className = "form-group setlist-instrument";
+  const instrumentLabel = document.createElement("label");
+  instrumentLabel.htmlFor = `${rowId}-instruments`;
+  instrumentLabel.textContent = "Instrumentos";
+  const instrumentInput = document.createElement("input");
+  instrumentInput.id = `${rowId}-instruments`;
+  instrumentInput.type = "text";
+  instrumentInput.className = "setlist-instruments";
+  instrumentInput.placeholder = "Ex: guitarra";
+  instrumentInput.value = song.instruments || "";
+  instrumentGroup.append(instrumentLabel, instrumentInput);
+
+  const notesGroup = document.createElement("div");
+  notesGroup.className = "form-group setlist-notes";
+  const notesLabel = document.createElement("label");
+  notesLabel.htmlFor = `${rowId}-notes`;
+  notesLabel.textContent = "Anotações";
+  const notesInput = document.createElement("input");
+  notesInput.id = `${rowId}-notes`;
+  notesInput.type = "text";
+  notesInput.className = "setlist-notes-input";
+  notesInput.placeholder = "Entrada, tom, trecho...";
+  notesInput.value = song.notes || "";
+  notesGroup.append(notesLabel, notesInput);
+
+  const removeButton = document.createElement("button");
+  removeButton.type = "button";
+  removeButton.className = "setlist-remove";
+  removeButton.setAttribute("aria-label", "Remover música");
+  removeButton.textContent = "×";
+  removeButton.addEventListener("click", () => {
+    row.remove();
+    updateSetlistNumbers();
+  });
+
+  row.append(order, titleGroup, bpmGroup, clickGroup, instrumentGroup, notesGroup, removeButton);
+  setlistEditor.appendChild(row);
+}
+
+function updateSetlistNumbers() {
+  if (!setlistEditor) return;
+  Array.from(setlistEditor.children).forEach((row, index) => {
+    const order = row.querySelector(".setlist-order");
+    if (order) order.textContent = String(index + 1).padStart(2, "0");
+  });
+}
+
+function readSetlist() {
+  if (!setlistEditor) return [];
+
+  return Array.from(setlistEditor.querySelectorAll(".setlist-row"))
+    .map(row => ({
+      title: row.querySelector(".setlist-title")?.value.trim() || "",
+      bpm: row.querySelector(".setlist-bpm")?.value.trim() || "",
+      click: row.querySelector(".setlist-click")?.value === "sim" ? "sim" : "não",
+      instruments: row.querySelector(".setlist-instruments")?.value.trim() || "",
+      notes: row.querySelector(".setlist-notes-input")?.value.trim() || ""
+    }))
+    .filter(song => song.title);
+}
+
+function formatShowDate(value) {
+  if (!value) return "Data a confirmar";
+  const date = new Date(`${value}T12:00:00`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function createShowDetailItem(label, value) {
+  const item = document.createElement("div");
+  item.className = "show-detail-item";
+  const title = document.createElement("span");
+  title.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = value || "Não informado";
+  item.append(title, content);
+  return item;
+}
+
+function renderShows() {
+  if (!showList) return;
+  showList.replaceChildren();
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const upcoming = shows.filter(show => {
+    const showDate = new Date(`${show.date || ""}T12:00:00`);
+    return Number.isFinite(showDate.getTime()) &&
+      showDate >= today &&
+      show.status !== "Cancelado" &&
+      show.status !== "Concluido";
+  });
+  const nextShow = upcoming.sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
+
+  const upcomingElement = document.getElementById("upcomingShowCount");
+  const preparationElement = document.getElementById("preparationShowCount");
+  const setlistCountElement = document.getElementById("setlistSongCount");
+  if (upcomingElement) upcomingElement.textContent = upcoming.length;
+  if (preparationElement) {
+    preparationElement.textContent = shows.filter(show => show.status === "Planejado").length;
+  }
+  if (setlistCountElement) setlistCountElement.textContent = nextShow?.setlist?.length || 0;
+
+  const query = showSearch?.value.trim().toLocaleLowerCase("pt-BR") || "";
+  const status = showStatusFilter?.value || "Todos";
+  const filteredShows = [...shows]
+    .filter(show => status === "Todos" || (show.status || "Planejado") === status)
+    .filter(show => {
+      if (!query) return true;
+      return `${show.name || ""} ${show.venue || ""} ${show.band || ""}`
+        .toLocaleLowerCase("pt-BR")
+        .includes(query);
+    })
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+  if (!filteredShows.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = shows.length
+      ? "Nenhum show corresponde aos filtros."
+      : "Nenhum show cadastrado. Adicione o primeiro acima.";
+    showList.appendChild(empty);
+    return;
+  }
+
+  filteredShows.forEach(show => {
+      const card = document.createElement("article");
+      card.className = "show-card";
+
+      const header = document.createElement("div");
+      header.className = "show-card-header";
+      const heading = document.createElement("div");
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `show-status ${String(show.status || "Planejado").toLocaleLowerCase("pt-BR").replace("ú", "u")}`;
+      statusBadge.textContent = show.status || "Planejado";
+      const date = document.createElement("p");
+      date.className = "show-card-date";
+      date.textContent = formatShowDate(show.date);
+      const name = document.createElement("h3");
+      name.textContent = show.band ? `${show.band} — ${show.name}` : show.name;
+      const venue = document.createElement("p");
+      venue.className = "show-card-venue";
+      venue.textContent = show.venue;
+      heading.append(statusBadge, date, name, venue);
+
+      const actions = document.createElement("div");
+      actions.className = "show-card-actions";
+      const printButton = document.createElement("button");
+      printButton.type = "button";
+      printButton.className = "btn btn-secondary";
+      printButton.textContent = "Imprimir";
+      printButton.addEventListener("click", () => printShow(show));
+      const exportButton = document.createElement("button");
+      exportButton.type = "button";
+      exportButton.className = "btn btn-secondary";
+      exportButton.textContent = "Setlist CSV";
+      exportButton.addEventListener("click", () => exportShowSetlistCsv(show));
+      const shareButton = document.createElement("button");
+      shareButton.type = "button";
+      shareButton.className = "btn btn-secondary";
+      shareButton.textContent = "Compartilhar";
+      shareButton.addEventListener("click", () => shareShow(show));
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "btn btn-secondary";
+      editButton.textContent = "Editar";
+      editButton.addEventListener("click", () => editShow(show.id));
+      const duplicateButton = document.createElement("button");
+      duplicateButton.type = "button";
+      duplicateButton.className = "btn btn-secondary";
+      duplicateButton.textContent = "Duplicar";
+      duplicateButton.addEventListener("click", () => duplicateShow(show));
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "btn btn-danger";
+      deleteButton.textContent = "Excluir";
+      deleteButton.addEventListener("click", () => deleteShow(show.id));
+      actions.append(printButton, exportButton, shareButton, editButton, duplicateButton, deleteButton);
+      header.append(heading, actions);
+
+      const body = document.createElement("div");
+      body.className = "show-card-body";
+
+      const detailBlock = document.createElement("div");
+      detailBlock.className = "show-detail-block";
+      const detailTitle = document.createElement("h4");
+      detailTitle.textContent = "Detalhes do show";
+      const detailList = document.createElement("div");
+      detailList.className = "show-detail-list";
+      detailList.append(
+        createShowDetailItem("Horário", show.time),
+        createShowDetailItem("Carga / montagem", show.loadIn),
+        createShowDetailItem("Passagem de som", show.soundcheck),
+        createShowDetailItem("Cabos", show.cables),
+        createShowDetailItem("Microfones", show.microphones),
+        createShowDetailItem("Bateria", show.drums),
+        createShowDetailItem("Instrumentos", show.instruments),
+        createShowDetailItem("Backline", show.backline),
+        createShowDetailItem("Checklist", show.checklist),
+        createShowDetailItem("Observações", show.notes)
+      );
+      detailBlock.append(detailTitle, detailList);
+
+      const setlistBlock = document.createElement("div");
+      setlistBlock.className = "show-setlist-view";
+      const setlistTitle = document.createElement("h4");
+      setlistTitle.textContent = `Setlist (${show.setlist?.length || 0} músicas)`;
+      const table = document.createElement("div");
+      table.className = "show-setlist-table";
+
+      const headerRow = document.createElement("div");
+      headerRow.className = "show-setlist-row header";
+      ["#", "Música", "BPM", "Clique", "Instrumentos"].forEach(value => {
+        const cell = document.createElement("span");
+        cell.textContent = value;
+        headerRow.appendChild(cell);
+      });
+      table.appendChild(headerRow);
+
+      (show.setlist || []).forEach((song, index) => {
+        const row = document.createElement("div");
+        row.className = "show-setlist-row";
+        [String(index + 1).padStart(2, "0"), song.title, song.bpm || "-", song.click === "sim" ? "Sim" : "Não", song.instruments || "-"]
+          .forEach((value, cellIndex) => {
+            const cell = document.createElement("span");
+            cell.textContent = value;
+            if (cellIndex === 3 && song.click === "sim") cell.className = "click-on";
+            row.appendChild(cell);
+          });
+        table.appendChild(row);
+      });
+
+      if (!show.setlist?.length) {
+        const emptyRow = document.createElement("div");
+        emptyRow.className = "show-setlist-row";
+        const emptyCell = document.createElement("span");
+        emptyCell.textContent = "Nenhuma música cadastrada.";
+        emptyRow.appendChild(emptyCell);
+        table.appendChild(emptyRow);
+      }
+      setlistBlock.append(setlistTitle, table);
+
+      body.append(detailBlock, setlistBlock);
+      card.append(header, body);
+      showList.appendChild(card);
+    });
+}
+
+function clearShowForm() {
+  editingShowId = null;
+  showForm?.reset();
+  if (setlistEditor) setlistEditor.replaceChildren();
+  createSetlistRow();
+  if (saveShowButton) saveShowButton.textContent = "+ Adicionar show";
+}
+
+function editShow(id) {
+  const show = shows.find(item => item.id === id);
+  if (!show) return;
+
+  editingShowId = id;
+  document.getElementById("showBand").value = show.band || "";
+  document.getElementById("showStatus").value = show.status || "Planejado";
+  document.getElementById("showName").value = show.name || "";
+  document.getElementById("showDate").value = show.date || "";
+  document.getElementById("showVenue").value = show.venue || "";
+  document.getElementById("showTime").value = show.time || "";
+  document.getElementById("showLoadIn").value = show.loadIn || "";
+  document.getElementById("showSoundcheck").value = show.soundcheck || "";
+  document.getElementById("showInstruments").value = show.instruments || "";
+  document.getElementById("showCables").value = show.cables || "";
+  document.getElementById("showMicrophones").value = show.microphones || "";
+  document.getElementById("showDrums").value = show.drums || "";
+  document.getElementById("showBackline").value = show.backline || "";
+  document.getElementById("showChecklist").value = show.checklist || "";
+  document.getElementById("showNotes").value = show.notes || "";
+
+  setlistEditor.replaceChildren();
+  (show.setlist?.length ? show.setlist : [{}]).forEach(createSetlistRow);
+  if (saveShowButton) saveShowButton.textContent = "Salvar alterações";
+  document.getElementById("band").scrollIntoView({ behavior: "smooth" });
+  document.getElementById("showName").focus();
+}
+
+function duplicateShow(show) {
+  const copy = {
+    ...show,
+    id: `show-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name: `${show.name} (cópia)`,
+    status: "Planejado",
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    setlist: (show.setlist || []).map(song => ({ ...song }))
+  };
+  if (!saveShows([...shows, copy])) return;
+  renderShows();
+  showNotice("Show duplicado.");
+}
+
+async function shareShow(show) {
+  const setlist = (show.setlist || []).map((song, index) =>
+    `${index + 1}. ${song.title}${song.bpm ? ` — ${song.bpm} BPM` : ""}`
+  ).join("\n");
+  const text = [
+    show.band || "SONORA",
+    show.name,
+    formatShowDate(show.date),
+    show.venue,
+    show.time ? `Horário: ${show.time}` : "",
+    setlist ? `\nSetlist:\n${setlist}` : ""
+  ].filter(Boolean).join("\n");
+
+  try {
+    if (typeof navigator !== "undefined" && navigator.share) {
+      await navigator.share({ title: show.name, text });
+      showNotice("Show compartilhado.");
+    } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      showNotice("Resumo do show copiado.");
+    } else {
+      showNotice("Compartilhamento não disponível neste navegador.", "error");
+    }
+  } catch (error) {
+    if (error?.name !== "AbortError") {
+      console.error("Erro ao compartilhar show:", error);
+      showNotice("Não foi possível compartilhar o show.", "error");
+    }
+  }
+}
+
+function exportShowSetlistCsv(show) {
+  try {
+    window.SONORA_DATA_TOOLS.exportSetlistCsv(
+      `sonora-setlist-${String(show.name).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${show.date || "sem-data"}.csv`,
+      show
+    );
+    showNotice("Setlist CSV exportada.");
+  } catch (error) {
+    console.error("Erro ao exportar setlist:", error);
+    showNotice("Não foi possível exportar a setlist.", "error");
+  }
+}
+
+function printShow(show) {
+  const setlistRows = (show.setlist || []).map((song, index) =>
+    `<tr>
+      <td>${index + 1}</td>
+      <td>${escapePrintText(song.title)}</td>
+      <td>${escapePrintText(song.bpm || "-")}</td>
+      <td>${song.click === "sim" ? "Sim" : "Não"}</td>
+      <td>${escapePrintText(song.instruments || "-")}</td>
+      <td>${escapePrintText(song.notes || "-")}</td>
+    </tr>`
+  ).join("");
+
+  const details = [
+    ["Situação", show.status || "Planejado"],
+    ["Horário", show.time || "Não informado"],
+    ["Carga / montagem", show.loadIn || "Não informada"],
+    ["Passagem de som", show.soundcheck || "Não informada"],
+    ["Instrumentos", show.instruments || "Não informados"],
+    ["Cabos e conexões", show.cables || "Não informados"],
+    ["Microfones", show.microphones || "Não informados"],
+    ["Bateria e percussão", show.drums || "Não informadas"],
+    ["Backline", show.backline || "Não informado"],
+    ["Checklist", show.checklist || "Não informado"],
+    ["Observações", show.notes || "Nenhuma"]
+  ].map(([label, value]) =>
+    `<div class="detail"><strong>${escapePrintText(label)}</strong><span>${escapePrintText(value)}</span></div>`
+  ).join("");
+
+  const printWindow = window.open("", "_blank", "width=900,height=700");
+  if (!printWindow) {
+    showNotice("O navegador bloqueou a impressão. Permita novas abas.", "error");
+    return;
+  }
+
+  const title = escapePrintText(show.name);
+  const heading = escapePrintText(show.band ? `${show.band} — ${show.name}` : show.name);
+  printWindow.document.write(`<!doctype html>
+    <html lang="pt-BR">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${title}</title>
+        <style>
+          body { color: #171713; font: 14px Arial, sans-serif; margin: 32px; }
+          h1 { margin-bottom: 4px; }
+          p { margin: 4px 0; }
+          .details { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 20px; }
+          .detail { border: 1px solid #bbb; padding: 8px; white-space: pre-wrap; }
+          .detail strong { display: block; color: #666; font-size: 11px; margin-bottom: 4px; text-transform: uppercase; }
+          table { width: 100%; border-collapse: collapse; margin-top: 24px; }
+          th, td { border: 1px solid #bbb; padding: 8px; text-align: left; font-size: 12px; }
+          @media print { body { margin: 15mm; } }
+        </style>
+      </head>
+      <body>
+        <h1>${heading}</h1>
+        <p><b>${escapePrintText(formatShowDate(show.date))}</b> | ${escapePrintText(show.venue)}</p>
+        <div class="details">${details}</div>
+        <h2>Setlist</h2>
+        <table>
+          <thead>
+            <tr><th>#</th><th>Música</th><th>BPM</th><th>Clique</th><th>Instrumentos</th><th>Anotações</th></tr>
+          </thead>
+          <tbody>${setlistRows}</tbody>
+        </table>
+      </body>
+    </html>`);
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}
+
+function escapePrintText(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function deleteShow(id) {
+  const show = shows.find(item => item.id === id);
+  if (!show || !confirm(`Excluir o show "${show.name}"?`)) return;
+  const remainingShows = shows.filter(item => item.id !== id);
+  if (!saveShows(remainingShows)) return;
+  if (editingShowId === id) clearShowForm();
+  renderShows();
+  showNotice("Show excluído.");
+}
+
+if (addSetlistSongButton) {
+  addSetlistSongButton.addEventListener("click", () => createSetlistRow());
+}
+
+if (showSearch) showSearch.addEventListener("input", renderShows);
+if (showStatusFilter) showStatusFilter.addEventListener("change", renderShows);
+
+const exportShowsCsvButton = document.getElementById("exportShowsCsvButton");
+if (exportShowsCsvButton) {
+  exportShowsCsvButton.addEventListener("click", () => {
+    try {
+      window.SONORA_DATA_TOOLS.exportShowsCsv(
+        `sonora-shows-${new Date().toISOString().slice(0, 10)}.csv`,
+        shows
+      );
+      showNotice("Agenda de shows exportada.");
+    } catch (error) {
+      console.error("Erro ao exportar agenda:", error);
+      showNotice("Não foi possível exportar a agenda.", "error");
+    }
+  });
+}
+
+if (showForm) {
+  showForm.addEventListener("submit", event => {
+    event.preventDefault();
+
+    const showData = {
+      band: document.getElementById("showBand").value.trim(),
+      status: document.getElementById("showStatus").value,
+      name: document.getElementById("showName").value.trim(),
+      date: document.getElementById("showDate").value,
+      venue: document.getElementById("showVenue").value.trim(),
+      time: document.getElementById("showTime").value,
+      loadIn: document.getElementById("showLoadIn").value.trim(),
+      soundcheck: document.getElementById("showSoundcheck").value.trim(),
+      instruments: document.getElementById("showInstruments").value.trim(),
+      cables: document.getElementById("showCables").value.trim(),
+      microphones: document.getElementById("showMicrophones").value.trim(),
+      drums: document.getElementById("showDrums").value.trim(),
+      backline: document.getElementById("showBackline").value.trim(),
+      checklist: document.getElementById("showChecklist").value.trim(),
+      notes: document.getElementById("showNotes").value.trim(),
+      setlist: readSetlist()
+    };
+
+    if (!showData.name || !showData.date || !showData.venue) {
+      showNotice("Preencha nome, data e local do show.", "error");
+      return;
+    }
+
+    let updatedShows;
+    if (editingShowId) {
+      updatedShows = shows.map(show =>
+        show.id === editingShowId ? { ...show, ...showData, updatedAt: Date.now() } : show
+      );
+    } else {
+      updatedShows = [...shows, {
+        id: `show-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        ...showData,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      }];
+    }
+
+    if (!saveShows(updatedShows)) return;
+    showNotice(editingShowId ? "Show atualizado." : "Show adicionado.");
+    clearShowForm();
+    renderShows();
+  });
+}
+
 // ---------- BACKUP AND EXPORT ----------
 
 function createBackupSnapshot({ includeUnreadable = false } = {}) {
@@ -2118,7 +2816,8 @@ function createBackupSnapshot({ includeUnreadable = false } = {}) {
     exportedAt: new Date().toISOString(),
     instruments,
     sessions,
-    goals: practiceGoals
+    goals: practiceGoals,
+    shows
   };
 
   if (includeUnreadable && storageReadErrors.size > 0) {
@@ -2236,10 +2935,78 @@ function normalizeBackup(payload) {
     if (target > 0) restoredInstrumentGoals[id] = target;
   });
 
+  if (payload.shows != null && !Array.isArray(payload.shows)) {
+    throw new Error("O backup contém uma agenda de shows inválida.");
+  }
+
+  const showIds = new Set();
+  const restoredShows = (payload.shows || []).map(show => {
+    if (
+      !show ||
+      typeof show !== "object" ||
+      Array.isArray(show) ||
+      !String(show.name || "").trim() ||
+      !String(show.venue || "").trim()
+    ) {
+      throw new Error("O backup contém um show inválido.");
+    }
+
+    const showId = String(
+      show.id || `show-restored-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    );
+    if (showIds.has(showId)) {
+      throw new Error("O backup contém shows com identificadores repetidos.");
+    }
+    showIds.add(showId);
+
+    const validStatuses = ["Planejado", "Confirmado", "Concluido", "Cancelado"];
+    if (show.status != null && !validStatuses.includes(show.status)) {
+      throw new Error("O backup contém uma situação de show inválida.");
+    }
+    if (show.setlist != null && !Array.isArray(show.setlist)) {
+      throw new Error("O backup contém uma setlist inválida.");
+    }
+
+    const setlist = (show.setlist || []).map(song => {
+      if (!song || typeof song !== "object" || Array.isArray(song) || !String(song.title || "").trim()) {
+        throw new Error("O backup contém uma música inválida.");
+      }
+
+      const bpm = song.bpm == null || song.bpm === "" ? "" : Number(song.bpm);
+      if (bpm !== "" && (!Number.isInteger(bpm) || bpm < 1 || bpm > 300)) {
+        throw new Error("O backup contém um BPM inválido.");
+      }
+      if (song.click != null && !["sim", "não"].includes(song.click)) {
+        throw new Error("O backup contém uma configuração de clique inválida.");
+      }
+
+      return {
+        title: String(song.title).trim(),
+        bpm: bpm === "" ? "" : String(bpm),
+        click: song.click === "sim" ? "sim" : "não",
+        instruments: String(song.instruments || ""),
+        notes: String(song.notes || "")
+      };
+    });
+
+    return {
+      ...show,
+      id: showId,
+      name: String(show.name).trim(),
+      venue: String(show.venue).trim(),
+      date: String(show.date || ""),
+      band: String(show.band || ""),
+      status: show.status || "Planejado",
+      checklist: String(show.checklist || ""),
+      setlist
+    };
+  });
+
   return {
     instruments: restoredInstruments,
     sessions: restoredSessions,
-    goals: { weekly: weeklyGoal, instruments: restoredInstrumentGoals }
+    goals: { weekly: weeklyGoal, instruments: restoredInstrumentGoals },
+    shows: restoredShows
   };
 }
 
@@ -2257,13 +3024,15 @@ function persistRestoredBackup(backup) {
   const previousValues = {
     [INSTRUMENTS_KEY]: localStorage.getItem(INSTRUMENTS_KEY),
     [SESSIONS_KEY]: localStorage.getItem(SESSIONS_KEY),
-    [GOALS_KEY]: localStorage.getItem(GOALS_KEY)
+    [GOALS_KEY]: localStorage.getItem(GOALS_KEY),
+    [SHOWS_KEY]: localStorage.getItem(SHOWS_KEY)
   };
 
   try {
     localStorage.setItem(INSTRUMENTS_KEY, JSON.stringify(backup.instruments));
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(backup.sessions));
     localStorage.setItem(GOALS_KEY, JSON.stringify(backup.goals));
+    localStorage.setItem(SHOWS_KEY, JSON.stringify(backup.shows || []));
   } catch (error) {
     try {
       restoreLocalStorageValues(previousValues);
@@ -2278,6 +3047,7 @@ function persistRestoredBackup(backup) {
   instruments = backup.instruments;
   sessions = backup.sessions;
   practiceGoals = backup.goals;
+  shows = backup.shows || [];
   storageReadErrors.clear();
 
   if (instrumentSearch) instrumentSearch.value = "";
@@ -2292,6 +3062,7 @@ function persistRestoredBackup(backup) {
   renderGoalProgress();
   updateDashboard();
   renderStudioOverview();
+  renderShows();
 }
 
 const exportBackupButton = document.getElementById("exportBackupButton");
@@ -2354,7 +3125,7 @@ if (restoreBackupFile) {
       const backup = normalizeBackup(payload);
 
       if (!confirm(
-        "Restaurar este backup substituirá os instrumentos, sessões e metas atuais. " +
+        "Restaurar este backup substituirá os instrumentos, sessões, metas e shows atuais. " +
         "Um backup dos dados atuais será baixado antes da restauração. Continuar?"
       )) {
         return;
@@ -2412,6 +3183,17 @@ if (instrumentsLink) {
   });
 }
 
+const bandLink = document.getElementById("bandLink");
+if (bandLink) {
+  bandLink.addEventListener("click", event => {
+    event.preventDefault();
+    showDashboard();
+    document.getElementById("band")?.scrollIntoView({
+      behavior: "smooth"
+    });
+  });
+}
+
 // ---------- QUICK ACTIONS ----------
 
 const quickPracticeLink = document.querySelector(
@@ -2439,8 +3221,24 @@ if (quickPracticeLink) {
 
 // ---------- INITIALIZATION ----------
 
+if (
+  typeof navigator !== "undefined" &&
+  "serviceWorker" in navigator &&
+  typeof location !== "undefined" &&
+  location.protocol !== "file:"
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(error => {
+      console.warn("Não foi possível habilitar o modo offline:", error);
+    });
+  });
+}
+
 function initializeSonora() {
   renderInstruments();
+  renderPracticePlaylist();
+  if (setlistEditor && setlistEditor.children.length === 0) createSetlistRow();
+  renderShows();
   refreshStudyInstrumentOptions();
   renderInstrumentGoalInputs();
   document.getElementById("weeklyGoal").value =

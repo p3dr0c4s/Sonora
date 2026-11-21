@@ -1,0 +1,19 @@
+{
+  "name": "SONORA | Gestão musical",
+  "short_name": "SONORA",
+  "description": "Organize instrumentos, estudos, metas, banda e shows.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#11120f",
+  "theme_color": "#11120f",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

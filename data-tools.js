@@ -57,6 +57,52 @@
     downloadFile(filename, `\uFEFF${rows.join("\r\n")}\r\n`, "text/csv;charset=utf-8");
   }
 
+  function exportShowsCsv(filename, shows) {
+    const columns = [
+      ["Evento", show => show.name || ""],
+      ["Banda", show => show.band || ""],
+      ["Situação", show => show.status || "Planejado"],
+      ["Data", show => show.date || ""],
+      ["Horário", show => show.time || ""],
+      ["Local", show => show.venue || ""],
+      ["Carga", show => show.loadIn || ""],
+      ["Passagem de som", show => show.soundcheck || ""],
+      ["Músicas", show => (show.setlist || []).map(song => song.title).join(" | ")],
+      ["Instrumentos", show => show.instruments || ""],
+      ["Cabos", show => show.cables || ""],
+      ["Microfones", show => show.microphones || ""],
+      ["Bateria", show => show.drums || ""],
+      ["Backline", show => show.backline || ""],
+      ["Checklist", show => show.checklist || ""],
+      ["Observações", show => show.notes || ""]
+    ];
+    const rows = [
+      columns.map(([heading]) => escapeCsvCell(heading)).join(","),
+      ...shows.map(show =>
+        columns.map(([, getValue]) => escapeCsvCell(getValue(show))).join(",")
+      )
+    ];
+    downloadFile(filename, `\uFEFF${rows.join("\r\n")}\r\n`, "text/csv;charset=utf-8");
+  }
+
+  function exportSetlistCsv(filename, show) {
+    const columns = [
+      ["Ordem", (_song, index) => index + 1],
+      ["Música", song => song.title || ""],
+      ["BPM", song => song.bpm || ""],
+      ["Clique", song => song.click === "sim" ? "Sim" : "Não"],
+      ["Instrumentos", song => song.instruments || ""],
+      ["Anotações", song => song.notes || ""]
+    ];
+    const rows = [
+      columns.map(([heading]) => escapeCsvCell(heading)).join(","),
+      ...(show.setlist || []).map((song, index) =>
+        columns.map(([, getValue]) => escapeCsvCell(getValue(song, index))).join(",")
+      )
+    ];
+    downloadFile(filename, `\uFEFF${rows.join("\r\n")}\r\n`, "text/csv;charset=utf-8");
+  }
+
   function readJsonFile(file) {
     if (!file) {
       return Promise.reject(new Error("Selecione um arquivo JSON."));
@@ -78,6 +124,8 @@
   global.SONORA_DATA_TOOLS = Object.freeze({
     exportJson,
     exportSessionsCsv,
+    exportShowsCsv,
+    exportSetlistCsv,
     readJsonFile
   });
 })(window);

@@ -118,6 +118,7 @@ function createHarness({ now, storage = new Map(), initialMode = "free" } = {}) 
         createBackupSnapshot,
         finishSession,
         getLocalDayStartOffset,
+        getPracticePlaylist: () => PRACTICE_PLAYLIST,
         getState: () => ({
           elapsedSeconds,
           instruments,
@@ -131,7 +132,9 @@ function createHarness({ now, storage = new Map(), initialMode = "free" } = {}) 
         pauseTimer,
         persistRestoredBackup,
         resetTimer,
+        saveShows,
         saveFinishedSession,
+        getShows: () => shows,
         setSessions(value) { sessions = value; },
         startTimer
       };
@@ -148,6 +151,18 @@ function createHarness({ now, storage = new Map(), initialMode = "free" } = {}) 
     storage
   };
 }
+
+test("playlist de estudo contém dez faixas em andamentos variados", () => {
+  const { app } = createHarness();
+  const playlist = app.getPracticePlaylist();
+  const bpms = playlist.map(song => song.bpm);
+
+  assert.equal(playlist.length, 10);
+  assert.equal(new Set(bpms).size, 10);
+  assert.ok(Math.min(...bpms) <= 60);
+  assert.ok(Math.max(...bpms) >= 160);
+  assert.ok(playlist.every(song => song.title && song.artist));
+});
 
 test("recupera práticas ativas e pausadas após recarregar", () => {
   const storage = new Map([
@@ -279,7 +294,28 @@ test("valida, exporta e restaura backups de sessões e metas", () => {
   const exportedBackup = JSON.parse(
     JSON.stringify(app.createBackupSnapshot())
   );
+  exportedBackup.shows = [{
+    id: "show-1",
+    name: "Festival",
+    venue: "Palco Central",
+    date: "2026-04-15",
+    status: "Confirmado",
+    checklist: "Levar pedais",
+    setlist: [{
+      title: "Canção",
+      bpm: "128",
+      click: "sim",
+      instruments: "Guitarra",
+      notes: "Entrada após 4 compassos"
+    }]
+  }];
   const normalized = app.normalizeBackup(exportedBackup);
+  const legacyBackup = { ...exportedBackup };
+  delete legacyBackup.shows;
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(app.normalizeBackup(legacyBackup).shows)),
+    []
+  );
 
   storage.set("sonora_instruments", "[]");
   storage.set("sonora_sessions", "[]");
@@ -298,6 +334,13 @@ test("valida, exporta e restaura backups de sessões e metas", () => {
     JSON.parse(storage.get("sonora_practice_goals")),
     { weekly: 90, instruments: { guitar: 30 } }
   );
+  assert.equal(app.getShows()[0].status, "Confirmado");
+  assert.equal(app.getShows()[0].checklist, "Levar pedais");
+  assert.equal(app.getShows()[0].setlist[0].bpm, "128");
+  assert.deepEqual(
+    JSON.parse(storage.get("sonora_shows")),
+    JSON.parse(JSON.stringify(app.getShows()))
+  );
   assert.throws(
     () => app.normalizeBackup({
       ...exportedBackup,
@@ -305,4 +348,24 @@ test("valida, exporta e restaura backups de sessões e metas", () => {
     }),
     /sessão inválida/
   );
+  assert.throws(
+    () => app.normalizeBackup({ ...exportedBackup, shows: {} }),
+    /agenda de shows inválida/
+  );
+  assert.throws(
+    () => app.normalizeBackup({
+      ...exportedBackup,
+      shows: [{ ...exportedBackup.shows[0], setlist: [{ title: "Canção", bpm: "301" }] }]
+    }),
+    /BPM inválido/
+  );
+});
+
+test("não altera shows em memória se o armazenamento estiver ilegível", () => {
+  const storage = new Map([["sonora_shows", "{ inválido"]]);
+  const { app } = createHarness({ storage });
+
+  assert.equal(app.saveShows([{ id: "show-1", name: "Show" }]), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.getShows())), []);
+  assert.equal(storage.get("sonora_shows"), "{ inválido");
 });
