@@ -209,6 +209,14 @@ const sessionNotes = document.getElementById("sessionNotes");
 const cancelSessionDetails = document.getElementById("cancelSessionDetails");
 const timerControls = document.querySelector(".timer-controls");
 const practicePlaylistElement = document.getElementById("practicePlaylist");
+const metronomeBpmInput = document.getElementById("metronomeBpm");
+const toggleMetronomeButton = document.getElementById("toggleMetronome");
+const metronomeStatus = document.getElementById("metronomeStatus");
+const metronomeBeatIndicator = document.getElementById("metronomeBeatIndicator");
+const metronomeHelp = document.getElementById("metronomeHelp");
+const chordSelector = document.getElementById("chordSelector");
+const chordDiagram = document.getElementById("chordDiagram");
+const chordProgression = document.getElementById("chordProgression");
 
 const PRACTICE_PLAYLIST = Object.freeze([
   { title: "Hallelujah", artist: "Jeff Buckley", bpm: 56 },
@@ -223,6 +231,27 @@ const PRACTICE_PLAYLIST = Object.freeze([
   { title: "Take On Me", artist: "a-ha", bpm: 169 }
 ]);
 
+const CHORD_LIBRARY = Object.freeze([
+  { name: "C", description: "Dó maior", frets: ["x", 3, 2, 0, 1, 0], fingers: ["", 3, 2, "", 1, ""] },
+  { name: "G", description: "Sol maior", frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, "", "", "", 3] },
+  { name: "D", description: "Ré maior", frets: ["x", "x", 0, 2, 3, 2], fingers: ["", "", "", 1, 3, 2] },
+  { name: "A", description: "Lá maior", frets: ["x", 0, 2, 2, 2, 0], fingers: ["", "", 1, 2, 3, ""] },
+  { name: "E", description: "Mi maior", frets: [0, 2, 2, 1, 0, 0], fingers: ["", 2, 3, 1, "", ""] },
+  { name: "Am", description: "Lá menor", frets: ["x", 0, 2, 2, 1, 0], fingers: ["", "", 2, 3, 1, ""] },
+  { name: "Em", description: "Mi menor", frets: [0, 2, 2, 0, 0, 0], fingers: ["", 2, 3, "", "", ""] },
+  { name: "Dm", description: "Ré menor", frets: ["x", "x", 0, 2, 3, 1], fingers: ["", "", "", 2, 3, 1] },
+  { name: "F", description: "Fá maior (pestana)", frets: [1, 3, 3, 2, 1, 1], fingers: [1, 3, 4, 2, 1, 1] }
+]);
+
+const PRACTICE_CHORD_PROGRESSION = ["C", "G", "Am", "F"];
+let playlistPracticeTrack = null;
+let metronomeAudioContext = null;
+let metronomeScheduler = null;
+let metronomeNextBeatAt = 0;
+let metronomeBeatIndex = 0;
+let metronomeActive = false;
+let metronomeGeneration = 0;
+let playlistMetronomeMuted = false;
 const instrumentForm = document.getElementById("instrumentForm");
 const instrumentList = document.getElementById("instrumentList");
 const instrumentSearch = document.getElementById("instrumentSearch");
@@ -343,6 +372,118 @@ function updateTimerDisplay() {
   }
 }
 
+function updateMetronomeControls(isActive, status = isActive ? "Ligado" : "Desligado") {
+  if (metronomeStatus) {
+    metronomeStatus.textContent = status;
+    metronomeStatus.classList.toggle("is-playing", isActive);
+  }
+  if (toggleMetronomeButton) {
+    toggleMetronomeButton.textContent = isActive ? "Desligar clique" : "Ligar clique";
+    toggleMetronomeButton.setAttribute("aria-pressed", String(isActive));
+  }
+  if (!isActive && metronomeBeatIndicator) {
+    metronomeBeatIndicator.classList.remove("is-beating");
+  }
+}
+
+function playMetronomeClick(context, beatTime, isDownbeat) {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  const volume = isDownbeat ? 0.6 : 0.35;
+
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(isDownbeat ? 1320 : 880, beatTime);
+  gain.gain.setValueAtTime(0.0001, beatTime);
+  gain.gain.exponentialRampToValueAtTime(volume, beatTime + 0.003);
+  gain.gain.exponentialRampToValueAtTime(0.0001, beatTime + 0.05);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(beatTime);
+  oscillator.stop(beatTime + 0.055);
+
+  const visualDelay = Math.max(0, (beatTime - context.currentTime) * 1000);
+  window.setTimeout(() => {
+    if (!metronomeActive || !metronomeBeatIndicator) return;
+    metronomeBeatIndicator.classList.add("is-beating");
+    window.setTimeout(
+      () => metronomeBeatIndicator.classList.remove("is-beating"),
+      100
+    );
+  }, visualDelay);
+}
+
+function stopMetronome() {
+  metronomeGeneration += 1;
+  metronomeActive = false;
+  clearInterval(metronomeScheduler);
+  metronomeScheduler = null;
+  const context = metronomeAudioContext;
+  metronomeAudioContext = null;
+  if (context && context.state !== "closed") {
+    context.close().catch(error => {
+      console.error("Erro ao fechar o metrônomo:", error);
+    });
+  }
+  updateMetronomeControls(false);
+}
+
+function startMetronome(bpm) {
+  const tempo = Number(bpm);
+  if (!Number.isInteger(tempo) || tempo < 40 || tempo > 240) {
+    showNotice("Escolha um andamento entre 40 e 240 BPM.", "error");
+    return false;
+  }
+
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) {
+    showNotice("Este navegador não oferece suporte ao metrônomo de áudio.", "error");
+    return false;
+  }
+
+  stopMetronome();
+  const generation = metronomeGeneration;
+
+  try {
+    const context = new AudioContextConstructor();
+    metronomeAudioContext = context;
+    metronomeActive = true;
+    metronomeBeatIndex = 0;
+    if (metronomeBpmInput) metronomeBpmInput.value = String(tempo);
+    updateMetronomeControls(true, "Iniciando");
+    if (metronomeHelp) {
+      metronomeHelp.textContent = "O primeiro tempo de cada compasso recebe um clique mais marcado.";
+    }
+
+    context.resume().then(() => {
+      if (generation !== metronomeGeneration || !metronomeActive) return;
+      metronomeNextBeatAt = context.currentTime + 0.03;
+      updateMetronomeControls(true);
+      metronomeScheduler = setInterval(() => {
+        while (metronomeNextBeatAt < context.currentTime + 0.1) {
+          playMetronomeClick(
+            context,
+            metronomeNextBeatAt,
+            metronomeBeatIndex === 0
+          );
+          metronomeNextBeatAt += 60 / tempo;
+          metronomeBeatIndex = (metronomeBeatIndex + 1) % 4;
+        }
+      }, 25);
+    }).catch(error => {
+      if (generation !== metronomeGeneration) return;
+      console.error("Não foi possível iniciar o metrônomo:", error);
+      stopMetronome();
+      showNotice("Não foi possível iniciar o clique de áudio.", "error");
+    });
+    return true;
+  } catch (error) {
+    console.error("Não foi possível criar o metrônomo:", error);
+    stopMetronome();
+    showNotice("Não foi possível iniciar o clique de áudio.", "error");
+    return false;
+  }
+}
+
 function loadActiveSession() {
   try {
     const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
@@ -362,6 +503,15 @@ function loadActiveSession() {
       !["free", "planned"].includes(plan.mode)
     ) {
       throw new Error("O estado armazenado da prática é inválido.");
+    }
+
+    if (
+      plan.metronomeBpm != null &&
+      (!Number.isInteger(plan.metronomeBpm) ||
+        plan.metronomeBpm < 40 ||
+        plan.metronomeBpm > 240)
+    ) {
+      throw new Error("O andamento do metrônomo armazenado é inválido.");
     }
 
     if (
@@ -432,6 +582,9 @@ function startTimer() {
     return;
   }
 
+  const isResumingPractice = sessionActive;
+  const metronomeWasActive = metronomeActive;
+
   if (!sessionActive && sessionMode?.value === "planned") {
     const instrument = instruments.find(
       item => String(item.id) === plannedInstrument.value
@@ -442,15 +595,38 @@ function startTimer() {
       return;
     }
 
+    const playlistBpm = playlistPracticeTrack
+      ? Number(metronomeBpmInput?.value)
+      : null;
+    if (
+      playlistPracticeTrack &&
+      (!Number.isInteger(playlistBpm) || playlistBpm < 40 || playlistBpm > 240)
+    ) {
+      showNotice("Escolha um andamento entre 40 e 240 BPM.", "error");
+      return;
+    }
+
     pendingSessionPlan = {
       mode: "planned",
       instrumentId: instrument.id,
       instrumentName: instrument.name,
       objective: plannedObjective.value.trim(),
-      content: plannedContent.value.trim()
+      content: plannedContent.value.trim(),
+      playlistTitle: playlistPracticeTrack?.title || "",
+      playlistArtist: playlistPracticeTrack?.artist || "",
+      metronomeBpm: playlistPracticeTrack && !playlistMetronomeMuted
+        ? playlistBpm
+        : metronomeWasActive
+          ? Number(metronomeBpmInput?.value)
+          : null
     };
   } else if (!sessionActive) {
-    pendingSessionPlan = { mode: "free" };
+    pendingSessionPlan = {
+      mode: "free",
+      metronomeBpm: metronomeWasActive
+        ? Number(metronomeBpmInput?.value)
+        : null
+    };
   }
 
   sessionActive = true;
@@ -468,6 +644,15 @@ function startTimer() {
     );
     updateTimerDisplay();
   }, 250);
+  if (
+    pendingSessionPlan?.metronomeBpm &&
+    ((playlistPracticeTrack && !playlistMetronomeMuted) ||
+      isResumingPractice ||
+      metronomeWasActive) &&
+    !metronomeActive
+  ) {
+    startMetronome(pendingSessionPlan.metronomeBpm);
+  }
 }
 
 function pauseTimer({ persist = true } = {}) {
@@ -481,6 +666,7 @@ function pauseTimer({ persist = true } = {}) {
   }
   clearInterval(timerInterval);
   timerInterval = null;
+  if (metronomeActive) stopMetronome();
   if (persist && sessionActive) persistActiveSession();
 }
 
@@ -490,6 +676,8 @@ function resetTimer() {
   timerStartedAt = null;
   sessionActive = false;
   pendingSessionPlan = null;
+  playlistPracticeTrack = null;
+  playlistMetronomeMuted = false;
   clearActiveSession();
   if (sessionMode) sessionMode.disabled = false;
   if (plannedInstrument) plannedInstrument.disabled = false;
@@ -500,6 +688,10 @@ function resetTimer() {
     sessionDetailsForm.reset();
   }
   if (timerControls) timerControls.hidden = false;
+  if (metronomeHelp) {
+    metronomeHelp.textContent =
+      "Selecione uma faixa da playlist para iniciar o clique junto com o treino.";
+  }
   updateTimerDisplay();
 }
 
@@ -519,6 +711,17 @@ function restoreActiveSession() {
     );
   pendingSessionPlan = state.plan;
   sessionActive = true;
+  playlistPracticeTrack = state.plan.playlistTitle
+    ? PRACTICE_PLAYLIST.find(song => song.title === state.plan.playlistTitle) || null
+    : null;
+  if (state.plan.metronomeBpm && metronomeBpmInput) {
+    metronomeBpmInput.value = String(state.plan.metronomeBpm);
+  }
+  if (state.plan.metronomeBpm && metronomeHelp) {
+    metronomeHelp.textContent =
+      `Clique pausado em ${state.plan.metronomeBpm} BPM. Ele volta ao retomar a sessão ou pelo botão “Ligar clique”.`;
+    updateMetronomeControls(false, "Pausado");
+  }
 
   if (sessionMode) {
     sessionMode.value = state.plan.mode;
@@ -638,7 +841,151 @@ if (sessionMode) {
     if (plannedInstrument) plannedInstrument.required = isPlanned;
     if (plannedObjective) plannedObjective.required = isPlanned;
     if (plannedContent) plannedContent.required = isPlanned;
+    if (!isPlanned && !sessionActive) playlistPracticeTrack = null;
   });
+}
+
+function addChordSvgElement(svg, name, attributes) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  Object.entries(attributes).forEach(([attribute, value]) => {
+    element.setAttribute(attribute, value);
+  });
+  svg.appendChild(element);
+  return element;
+}
+
+function renderChordDiagram(chord) {
+  if (!chordDiagram) return;
+  chordDiagram.replaceChildren();
+
+  const title = document.createElement("h4");
+  title.textContent = `${chord.name} · ${chord.description}`;
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 180 170");
+  svg.setAttribute("role", "img");
+  svg.setAttribute(
+    "aria-label",
+    `Diagrama do acorde ${chord.description}. Posições ${chord.frets.join("-")}.`
+  );
+
+  const firstStringX = 30;
+  const stringSpacing = 24;
+  const firstFretY = 30;
+  const fretSpacing = 28;
+
+  for (let string = 0; string < 6; string += 1) {
+    const x = firstStringX + string * stringSpacing;
+    addChordSvgElement(svg, "line", {
+      x1: x,
+      y1: firstFretY,
+      x2: x,
+      y2: firstFretY + fretSpacing * 4,
+      stroke: "currentColor",
+      "stroke-width": string === 0 || string === 5 ? 2 : 1.4
+    });
+
+    const position = chord.frets[string];
+    if (position === "x" || position === 0) {
+      const marker = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      marker.setAttribute("x", x);
+      marker.setAttribute("y", "20");
+      marker.setAttribute("text-anchor", "middle");
+      marker.setAttribute("fill", "currentColor");
+      marker.setAttribute("font-size", "14");
+      marker.textContent = position === "x" ? "×" : "○";
+      svg.appendChild(marker);
+      continue;
+    }
+
+    const y = firstFretY + (position - 0.5) * fretSpacing;
+    addChordSvgElement(svg, "circle", {
+      cx: x,
+      cy: y,
+      r: 8,
+      fill: "var(--accent)"
+    });
+    if (chord.fingers[string]) {
+      const finger = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      finger.setAttribute("x", x);
+      finger.setAttribute("y", y + 3);
+      finger.setAttribute("text-anchor", "middle");
+      finger.setAttribute("fill", "#17150f");
+      finger.setAttribute("font-size", "8");
+      finger.setAttribute("font-weight", "700");
+      finger.textContent = String(chord.fingers[string]);
+      svg.appendChild(finger);
+    }
+  }
+
+  for (let fret = 0; fret <= 4; fret += 1) {
+    const y = firstFretY + fret * fretSpacing;
+    addChordSvgElement(svg, "line", {
+      x1: firstStringX,
+      y1: y,
+      x2: firstStringX + stringSpacing * 5,
+      y2: y,
+      stroke: "currentColor",
+      "stroke-width": fret === 0 ? 4 : 1.4
+    });
+  }
+
+  const positions = document.createElement("p");
+  positions.textContent = `Da 6ª à 1ª corda: ${chord.frets.join("-")}`;
+  const fingers = document.createElement("p");
+  fingers.textContent = "Os números nos pontos indicam os dedos.";
+  chordDiagram.append(title, svg, positions, fingers);
+}
+
+function selectPracticeChord(name) {
+  const chord = CHORD_LIBRARY.find(item => item.name === name);
+  if (!chord) return;
+
+  chordSelector?.querySelectorAll(".chord-choice").forEach(button => {
+    const isSelected = button.dataset.chord === chord.name;
+    button.classList.toggle("active", isSelected);
+    button.setAttribute("aria-pressed", String(isSelected));
+  });
+  renderChordDiagram(chord);
+}
+
+function renderChordGuide() {
+  if (!chordSelector || !chordDiagram || !chordProgression) return;
+  chordSelector.replaceChildren();
+  chordProgression.replaceChildren();
+
+  const progressionLabel = document.createElement("span");
+  progressionLabel.textContent = "Progressão sugerida · 4 tempos por acorde:";
+  chordProgression.appendChild(progressionLabel);
+
+  PRACTICE_CHORD_PROGRESSION.forEach((name, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.setAttribute("aria-label", `Mostrar acorde ${name}`);
+    button.addEventListener("click", () => selectPracticeChord(name));
+    chordProgression.appendChild(button);
+    if (index < PRACTICE_CHORD_PROGRESSION.length - 1) {
+      const separator = document.createElement("span");
+      separator.setAttribute("aria-hidden", "true");
+      separator.textContent = "→";
+      chordProgression.appendChild(separator);
+    }
+  });
+
+  CHORD_LIBRARY.forEach(chord => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chord-choice";
+    button.textContent = chord.name;
+    button.dataset.chord = chord.name;
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", `${chord.name}: ${chord.description}`);
+    button.addEventListener("click", () => selectPracticeChord(chord.name));
+    chordSelector.appendChild(button);
+  });
+
+  selectPracticeChord(PRACTICE_CHORD_PROGRESSION[0]);
 }
 
 function getPracticeTempoLabel(bpm) {
@@ -688,24 +1035,34 @@ function renderPracticePlaylist() {
   });
 }
 
+function updatePlaylistPracticePlan(song, bpm) {
+  if (plannedObjective) {
+    plannedObjective.value = `Treinar ${song.title} em ${bpm} BPM`;
+  }
+  if (plannedContent) {
+    plannedContent.value =
+      `Faixa: ${song.title} — ${song.artist}. Use um metrônomo em ${bpm} BPM, ` +
+      "mantenha o pulso estável e aumente o andamento aos poucos quando estiver confortável.";
+  }
+}
+
 function preparePlaylistPractice(song) {
   if (sessionActive) {
     showNotice("Finalize ou reinicie a prática atual antes de escolher uma faixa.", "error");
     return;
   }
 
+  playlistPracticeTrack = song;
+  playlistMetronomeMuted = false;
+  if (metronomeBpmInput) metronomeBpmInput.value = String(song.bpm);
   if (sessionMode) {
     sessionMode.value = "planned";
     sessionMode.dispatchEvent(new Event("change"));
   }
-
-  if (plannedObjective) {
-    plannedObjective.value = `Treinar ${song.title} em ${song.bpm} BPM`;
-  }
-  if (plannedContent) {
-    plannedContent.value =
-      `Faixa: ${song.title} — ${song.artist}. Use um metrônomo em ${song.bpm} BPM, ` +
-      "mantenha o pulso estável e aumente o andamento aos poucos quando estiver confortável.";
+  updatePlaylistPracticePlan(song, song.bpm);
+  if (metronomeHelp) {
+    metronomeHelp.textContent =
+      `O clique vai iniciar automaticamente em ${song.bpm} BPM quando você começar a sessão.`;
   }
   if (plannedInstrument) {
     const selectedInstrument = instruments.find(
@@ -729,6 +1086,49 @@ function preparePlaylistPractice(song) {
     return;
   }
   showNotice("Plano preenchido. Inicie o cronômetro quando estiver pronto.");
+}
+
+if (metronomeBpmInput) {
+  metronomeBpmInput.addEventListener("change", () => {
+    const bpm = Number(metronomeBpmInput.value);
+    if (!Number.isInteger(bpm) || bpm < 40 || bpm > 240) {
+      showNotice("Escolha um andamento entre 40 e 240 BPM.", "error");
+      return;
+    }
+
+    if (playlistPracticeTrack) {
+      playlistPracticeTrack = { ...playlistPracticeTrack, bpm };
+      updatePlaylistPracticePlan(playlistPracticeTrack, bpm);
+    }
+    if (metronomeActive) startMetronome(bpm);
+    if (sessionActive && pendingSessionPlan) {
+      pendingSessionPlan.metronomeBpm = bpm;
+      persistActiveSession();
+    }
+  });
+}
+
+if (toggleMetronomeButton) {
+  toggleMetronomeButton.addEventListener("click", () => {
+    if (metronomeActive) {
+      stopMetronome();
+      playlistMetronomeMuted = Boolean(playlistPracticeTrack);
+      if (sessionActive && pendingSessionPlan) {
+        pendingSessionPlan.metronomeBpm = null;
+        persistActiveSession();
+      }
+      if (metronomeHelp) metronomeHelp.textContent = "Clique desligado.";
+      return;
+    }
+
+    const bpm = Number(metronomeBpmInput?.value);
+    if (!startMetronome(bpm)) return;
+    playlistMetronomeMuted = false;
+    if (sessionActive && pendingSessionPlan) {
+      pendingSessionPlan.metronomeBpm = bpm;
+      persistActiveSession();
+    }
+  });
 }
 
 updateTimerDisplay();
@@ -3237,6 +3637,7 @@ if (
 function initializeSonora() {
   renderInstruments();
   renderPracticePlaylist();
+  renderChordGuide();
   if (setlistEditor && setlistEditor.children.length === 0) createSetlistRow();
   renderShows();
   refreshStudyInstrumentOptions();

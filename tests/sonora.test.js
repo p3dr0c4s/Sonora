@@ -118,6 +118,7 @@ function createHarness({ now, storage = new Map(), initialMode = "free" } = {}) 
         createBackupSnapshot,
         finishSession,
         getLocalDayStartOffset,
+        getPracticeChords: () => CHORD_LIBRARY,
         getPracticePlaylist: () => PRACTICE_PLAYLIST,
         getState: () => ({
           elapsedSeconds,
@@ -162,6 +163,16 @@ test("playlist de estudo contém dez faixas em andamentos variados", () => {
   assert.ok(Math.min(...bpms) <= 60);
   assert.ok(Math.max(...bpms) >= 160);
   assert.ok(playlist.every(song => song.title && song.artist));
+});
+
+test("guia de acordes tem diagramas para seis cordas e progressão acessível", () => {
+  const { app } = createHarness();
+  const chords = app.getPracticeChords();
+
+  assert.ok(chords.length >= 8);
+  assert.ok(chords.some(chord => chord.name === "Am"));
+  assert.ok(chords.some(chord => chord.name === "F"));
+  assert.ok(chords.every(chord => chord.frets.length === 6));
 });
 
 test("recupera práticas ativas e pausadas após recarregar", () => {

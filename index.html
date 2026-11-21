@@ -753,6 +753,29 @@
 
               </div>
 
+              <div class="metronome-panel" id="metronomePanel">
+                <div class="metronome-heading">
+                  <div>
+                    <span class="panel-eyebrow">MANTENHA O TEMPO</span>
+                    <h4>Metrônomo</h4>
+                  </div>
+                  <span id="metronomeStatus" class="metronome-status">Desligado</span>
+                </div>
+                <div class="metronome-controls">
+                  <div class="form-group">
+                    <label for="metronomeBpm">Andamento (BPM)</label>
+                    <input type="number" id="metronomeBpm" min="40" max="240" step="1" value="120">
+                  </div>
+                  <button type="button" class="btn btn-secondary" id="toggleMetronome" aria-pressed="false">
+                    Ligar clique
+                  </button>
+                  <span id="metronomeBeatIndicator" class="metronome-beat" aria-hidden="true"></span>
+                </div>
+                <p id="metronomeHelp" class="metronome-help">
+                  Selecione uma faixa da playlist para iniciar o clique junto com o treino.
+                </p>
+              </div>
+
               <form id="sessionDetailsForm" class="session-details-form" hidden>
                 <h4>Detalhes da sessão</h4>
 
@@ -822,6 +845,21 @@
               </div>
             </div>
             <div id="practicePlaylist" class="practice-playlist-list"></div>
+          </section>
+
+          <section class="chord-guide" aria-labelledby="chordGuideTitle">
+            <div class="chord-guide-heading">
+              <div>
+                <span class="panel-eyebrow">APOIO PARA TOCAR</span>
+                <h3 id="chordGuideTitle">Guia rápido de acordes</h3>
+                <p>Diagramas para guitarra em afinação padrão (E–A–D–G–B–E). X indica corda abafada; O, corda solta.</p>
+              </div>
+            </div>
+            <div id="chordProgression" class="chord-progression" aria-label="Progressão para praticar"></div>
+            <div class="chord-guide-layout">
+              <div id="chordSelector" class="chord-selector" role="group" aria-label="Escolha um acorde"></div>
+              <div id="chordDiagram" class="chord-diagram" aria-live="polite"></div>
+            </div>
           </section>
 
         </section>
