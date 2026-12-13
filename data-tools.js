@@ -121,11 +121,120 @@
     });
   }
 
+  function escapeIcsText(value) {
+    return String(value == null ? "" : value)
+      .replace(/\\/g, "\\\\")
+      .replace(/;/g, "\\;")
+      .replace(/,/g, "\\,")
+      .replace(/\r?\n/g, "\\n");
+  }
+
+  // RFC 5545: linhas com mais de 75 caracteres são quebradas com CRLF + espaço.
+  function foldIcsLine(line) {
+    if (line.length <= 75) return line;
+
+    const parts = [line.slice(0, 75)];
+    for (let index = 75; index < line.length; index += 74) {
+      parts.push(` ${line.slice(index, index + 74)}`);
+    }
+    return parts.join("\r\n");
+  }
+
+  function pad(number) {
+    return String(number).padStart(2, "0");
+  }
+
+  function formatIcsDate(year, month, day) {
+    return `${year}${pad(month)}${pad(day)}`;
+  }
+
+  // Agenda do show em formato iCalendar: abre no app Calendário (iPhone/Mac)
+  // e no Google Agenda sem depender de nenhum serviço externo.
+  function buildShowIcs(show, now = new Date()) {
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(show.date || ""));
+    if (!dateMatch) {
+      throw new Error("Este show não tem data válida para o calendário.");
+    }
+
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    const timeMatch = /^(\d{2}):(\d{2})$/.exec(String(show.time || ""));
+
+    let startLine;
+    let endLine;
+    if (timeMatch) {
+      const startHour = Number(timeMatch[1]);
+      const startMinute = Number(timeMatch[2]);
+      const start = new Date(year, month - 1, day, startHour, startMinute);
+      const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+      // Horário sem fuso (floating): o Calendário usa o fuso local do aparelho.
+      startLine = `DTSTART:${formatIcsDate(year, month, day)}T${pad(startHour)}${pad(startMinute)}00`;
+      endLine = `DTEND:${formatIcsDate(end.getFullYear(), end.getMonth() + 1, end.getDate())}T${pad(end.getHours())}${pad(end.getMinutes())}00`;
+    } else {
+      const nextDay = new Date(Date.UTC(year, month - 1, day + 1));
+      startLine = `DTSTART;VALUE=DATE:${formatIcsDate(year, month, day)}`;
+      endLine = `DTEND;VALUE=DATE:${formatIcsDate(
+        nextDay.getUTCFullYear(),
+        nextDay.getUTCMonth() + 1,
+        nextDay.getUTCDate()
+      )}`;
+    }
+
+    const setlist = (show.setlist || []).map((song, index) =>
+      `${index + 1}. ${song.title}${song.bpm ? ` (${song.bpm} BPM)` : ""}`
+    );
+    const description = [
+      `Situação: ${show.status || "Planejado"}`,
+      show.time ? `Horário: ${show.time}` : "",
+      show.loadIn ? `Carga / montagem: ${show.loadIn}` : "",
+      show.soundcheck ? `Passagem de som: ${show.soundcheck}` : "",
+      setlist.length ? `Setlist:\n${setlist.join("\n")}` : ""
+    ].filter(Boolean).join("\n");
+
+    const summary = show.band ? `${show.band} — ${show.name}` : show.name;
+    const stamp = [
+      now.getUTCFullYear(),
+      pad(now.getUTCMonth() + 1),
+      pad(now.getUTCDate()),
+      "T",
+      pad(now.getUTCHours()),
+      pad(now.getUTCMinutes()),
+      pad(now.getUTCSeconds()),
+      "Z"
+    ].join("");
+
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//SONORA//Agenda de shows//PT",
+      "CALSCALE:GREGORIAN",
+      "BEGIN:VEVENT",
+      `UID:${escapeIcsText(show.id)}@sonora`,
+      `DTSTAMP:${stamp}`,
+      startLine,
+      endLine,
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `LOCATION:${escapeIcsText(show.venue)}`,
+      `DESCRIPTION:${escapeIcsText(description)}`,
+      "END:VEVENT",
+      "END:VCALENDAR"
+    ];
+
+    return `${lines.map(foldIcsLine).join("\r\n")}\r\n`;
+  }
+
+  function exportShowIcs(filename, show) {
+    downloadFile(filename, buildShowIcs(show), "text/calendar;charset=utf-8");
+  }
+
   global.SONORA_DATA_TOOLS = Object.freeze({
     exportJson,
     exportSessionsCsv,
     exportShowsCsv,
     exportSetlistCsv,
+    exportShowIcs,
+    buildShowIcs,
     readJsonFile
   });
 })(window);

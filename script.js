@@ -9,6 +9,7 @@ const SESSIONS_KEY = "sonora_sessions";
 const GOALS_KEY = "sonora_practice_goals";
 const ACTIVE_SESSION_KEY = "sonora_active_session";
 const SHOWS_KEY = "sonora_shows";
+const EAR_TRAINING_KEY = "sonora_ear_training";
 
 let noticeTimeout = null;
 
@@ -49,7 +50,8 @@ const STORAGE_LABELS = {
   [SESSIONS_KEY]: "sessões",
   [GOALS_KEY]: "metas",
   [ACTIVE_SESSION_KEY]: "prática em andamento",
-  [SHOWS_KEY]: "shows"
+  [SHOWS_KEY]: "shows",
+  [EAR_TRAINING_KEY]: "treino de ouvido"
 };
 
 function loadData(key) {
@@ -217,6 +219,12 @@ const metronomeHelp = document.getElementById("metronomeHelp");
 const chordSelector = document.getElementById("chordSelector");
 const chordDiagram = document.getElementById("chordDiagram");
 const chordProgression = document.getElementById("chordProgression");
+const metronomeMeterSelect = document.getElementById("metronomeMeter");
+const speedLadderToggle = document.getElementById("speedLadderToggle");
+const speedLadderFields = document.getElementById("speedLadderFields");
+const speedLadderStepInput = document.getElementById("speedLadderStep");
+const speedLadderBarsInput = document.getElementById("speedLadderBars");
+const speedLadderTargetInput = document.getElementById("speedLadderTarget");
 
 const PRACTICE_PLAYLIST = Object.freeze([
   { title: "Hallelujah", artist: "Jeff Buckley", bpm: 56 },
@@ -229,6 +237,30 @@ const PRACTICE_PLAYLIST = Object.freeze([
   { title: "Feel Good Inc.", artist: "Gorillaz", bpm: 139 },
   { title: "Don't Stop Me Now", artist: "Queen", bpm: 156 },
   { title: "Take On Me", artist: "a-ha", bpm: 169 }
+]);
+
+const PRACTICE_ROUTINES = Object.freeze([
+  {
+    id: "warmup",
+    title: "Aquecimento",
+    duration: 10,
+    objective: "Preparar mãos, postura e ouvido",
+    content: "5 minutos de exercícios leves, 3 minutos de escalas em andamento confortável e 2 minutos de respiração e atenção ao som."
+  },
+  {
+    id: "technique",
+    title: "Técnica focada",
+    duration: 25,
+    objective: "Resolver uma dificuldade técnica",
+    content: "Aquecer por 5 minutos, praticar o trecho difícil em velocidade lenta por 15 minutos e fechar com 5 minutos em tempo real."
+  },
+  {
+    id: "repertoire",
+    title: "Repertório",
+    duration: 35,
+    objective: "Consolidar uma música",
+    content: "Revisar a estrutura por 5 minutos, treinar as partes difíceis por 20 minutos e tocar a música inteira duas vezes sem interromper."
+  }
 ]);
 
 const CHORD_LIBRARY = Object.freeze([
@@ -386,7 +418,7 @@ function updateMetronomeControls(isActive, status = isActive ? "Ligado" : "Desli
   }
 }
 
-function playMetronomeClick(context, beatTime, isDownbeat) {
+function playMetronomeClick(context, beatTime, isDownbeat, onBeat) {
   const oscillator = context.createOscillator();
   const gain = context.createGain();
   const volume = isDownbeat ? 0.6 : 0.35;
@@ -403,13 +435,26 @@ function playMetronomeClick(context, beatTime, isDownbeat) {
 
   const visualDelay = Math.max(0, (beatTime - context.currentTime) * 1000);
   window.setTimeout(() => {
-    if (!metronomeActive || !metronomeBeatIndicator) return;
+    if (!metronomeActive) return;
+    if (onBeat) onBeat();
+    if (!metronomeBeatIndicator) return;
+    metronomeBeatIndicator.classList.toggle("is-downbeat", isDownbeat);
     metronomeBeatIndicator.classList.add("is-beating");
     window.setTimeout(
       () => metronomeBeatIndicator.classList.remove("is-beating"),
       100
     );
   }, visualDelay);
+}
+
+// Quanto de clique é agendado à frente, em segundos. Em aba oculta, os
+// navegadores limitam setInterval a cerca de 1 disparo por segundo; com 0,1 s
+// de janela, cliques deixavam de ser agendados e o pulso falhava.
+const METRONOME_LOOKAHEAD_VISIBLE_S = 0.1;
+const METRONOME_LOOKAHEAD_HIDDEN_S = 1.2;
+
+function getMetronomeLookahead(isHidden) {
+  return isHidden ? METRONOME_LOOKAHEAD_HIDDEN_S : METRONOME_LOOKAHEAD_VISIBLE_S;
 }
 
 function stopMetronome() {
@@ -427,12 +472,52 @@ function stopMetronome() {
   updateMetronomeControls(false);
 }
 
+const METRONOME_METERS = [2, 3, 4, 6];
+
+// Lê compasso e escada de andamento da tela. Devolve null (com aviso) se a
+// escada estiver ligada com valores inválidos.
+function readMetronomeOptions(startTempo) {
+  const meter = Number(metronomeMeterSelect?.value);
+  const beatsPerBar = METRONOME_METERS.includes(meter) ? meter : 4;
+
+  if (!speedLadderToggle?.checked) return { beatsPerBar, ladder: null };
+
+  const step = Number(speedLadderStepInput?.value);
+  const barsPerStep = Number(speedLadderBarsInput?.value);
+  const target = Number(speedLadderTargetInput?.value);
+  if (
+    !Number.isInteger(step) || step < 1 || step > 20 ||
+    !Number.isInteger(barsPerStep) || barsPerStep < 1 || barsPerStep > 32 ||
+    !Number.isInteger(target) || target > 240
+  ) {
+    showNotice("Revise a escada: subir de 1 a 20 BPM, a cada 1 a 32 compassos, até no máximo 240 BPM.", "error");
+    return null;
+  }
+  if (target <= startTempo) {
+    showNotice("O alvo da escada precisa ser maior que o andamento inicial.", "error");
+    return null;
+  }
+
+  return { beatsPerBar, ladder: { start: startTempo, target, step, barsPerStep } };
+}
+
+function getScheduledTempo(options, beatsScheduled, fallbackTempo) {
+  if (!options.ladder || !window.SONORA_MUSIC) return fallbackTempo;
+  return window.SONORA_MUSIC.getLadderTempo(
+    options.ladder,
+    Math.floor(beatsScheduled / options.beatsPerBar)
+  );
+}
+
 function startMetronome(bpm) {
   const tempo = Number(bpm);
   if (!Number.isInteger(tempo) || tempo < 40 || tempo > 240) {
     showNotice("Escolha um andamento entre 40 e 240 BPM.", "error");
     return false;
   }
+
+  const options = readMetronomeOptions(tempo);
+  if (!options) return false;
 
   const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextConstructor) {
@@ -451,22 +536,39 @@ function startMetronome(bpm) {
     if (metronomeBpmInput) metronomeBpmInput.value = String(tempo);
     updateMetronomeControls(true, "Iniciando");
     if (metronomeHelp) {
-      metronomeHelp.textContent = "O primeiro tempo de cada compasso recebe um clique mais marcado.";
+      metronomeHelp.textContent = options.ladder
+        ? `Escada ligada: de ${tempo} até ${options.ladder.target} BPM, subindo ${options.ladder.step} BPM a cada ${options.ladder.barsPerStep} compasso(s).`
+        : "O primeiro tempo de cada compasso recebe um clique mais marcado.";
     }
+
+    let shownTempo = tempo;
+    let targetAnnounced = false;
 
     context.resume().then(() => {
       if (generation !== metronomeGeneration || !metronomeActive) return;
       metronomeNextBeatAt = context.currentTime + 0.03;
-      updateMetronomeControls(true);
+      updateMetronomeControls(true, options.ladder ? `Escada · ${tempo} BPM` : "Ligado");
       metronomeScheduler = setInterval(() => {
-        while (metronomeNextBeatAt < context.currentTime + 0.1) {
-          playMetronomeClick(
-            context,
-            metronomeNextBeatAt,
-            metronomeBeatIndex === 0
-          );
-          metronomeNextBeatAt += 60 / tempo;
-          metronomeBeatIndex = (metronomeBeatIndex + 1) % 4;
+        const lookahead = getMetronomeLookahead(
+          typeof document !== "undefined" && document.hidden === true
+        );
+        while (metronomeNextBeatAt < context.currentTime + lookahead) {
+          const beatTempo = getScheduledTempo(options, metronomeBeatIndex, tempo);
+          const isDownbeat = metronomeBeatIndex % options.beatsPerBar === 0;
+          const onBeat = options.ladder && isDownbeat && beatTempo !== shownTempo
+            ? () => {
+              if (generation !== metronomeGeneration) return;
+              shownTempo = beatTempo;
+              if (metronomeStatus) metronomeStatus.textContent = `Escada · ${beatTempo} BPM`;
+              if (beatTempo === options.ladder.target && !targetAnnounced) {
+                targetAnnounced = true;
+                showNotice(`Alvo de ${beatTempo} BPM alcançado. Mantenha o pulso por mais alguns compassos.`);
+              }
+            }
+            : null;
+          playMetronomeClick(context, metronomeNextBeatAt, isDownbeat, onBeat);
+          metronomeNextBeatAt += 60 / beatTempo;
+          metronomeBeatIndex += 1;
         }
       }, 25);
     }).catch(error => {
@@ -653,9 +755,51 @@ function startTimer() {
   ) {
     startMetronome(pendingSessionPlan.metronomeBpm);
   }
+
+  acquireWakeLock();
 }
 
+// ---------- TELA SEMPRE LIGADA ----------
+// Mantém a tela acesa enquanto o cronômetro está rodando. O navegador libera
+// o bloqueio sozinho quando a aba é ocultada; por isso ele é pedido de novo
+// ao voltar para a aba.
+
+let wakeLockSentinel = null;
+
+async function acquireWakeLock() {
+  if (typeof navigator === "undefined" || !navigator.wakeLock) return;
+  if (wakeLockSentinel || document.visibilityState === "hidden") return;
+
+  try {
+    const sentinel = await navigator.wakeLock.request("screen");
+    if (timerInterval === null) {
+      // O cronômetro foi pausado enquanto o pedido estava em andamento.
+      sentinel.release().catch(() => {});
+      return;
+    }
+    wakeLockSentinel = sentinel;
+    sentinel.addEventListener("release", () => {
+      if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+    });
+  } catch (error) {
+    console.warn("Não foi possível manter a tela ligada:", error);
+  }
+}
+
+function releaseWakeLock() {
+  const sentinel = wakeLockSentinel;
+  wakeLockSentinel = null;
+  if (sentinel) sentinel.release().catch(() => {});
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && timerInterval !== null) {
+    acquireWakeLock();
+  }
+});
+
 function pauseTimer({ persist = true } = {}) {
+  releaseWakeLock();
   if (timerStartedAt !== null) {
     elapsedSeconds = Math.max(
       elapsedSeconds,
@@ -748,6 +892,7 @@ function restoreActiveSession() {
     }, 250);
   }
 
+  if (timerStartedAt !== null) acquireWakeLock();
   showNotice("Prática em andamento recuperada.");
 }
 
@@ -1108,6 +1253,51 @@ if (metronomeBpmInput) {
   });
 }
 
+// ---------- TAP TEMPO ----------
+
+const TAP_TEMPO_MAX_GAP_MS = 2000;
+let tapTimestamps = [];
+
+// Recebe os instantes (ms) dos toques e devolve o BPM pela média dos
+// intervalos dos 8 toques mais recentes, limitado a 40–240.
+function calculateTapTempo(timestamps) {
+  const recent = timestamps.slice(-8);
+  if (recent.length < 2) return null;
+
+  const intervals = recent.slice(1).map((time, index) => time - recent[index]);
+  const averageInterval =
+    intervals.reduce((total, value) => total + value, 0) / intervals.length;
+  if (!(averageInterval > 0)) return null;
+
+  const bpm = Math.round(60000 / averageInterval);
+  return Math.min(240, Math.max(40, bpm));
+}
+
+const tapTempoButton = document.getElementById("tapTempo");
+if (tapTempoButton) {
+  tapTempoButton.addEventListener("click", () => {
+    const now = Date.now();
+    const lastTap = tapTimestamps[tapTimestamps.length - 1];
+    if (lastTap !== undefined && now - lastTap > TAP_TEMPO_MAX_GAP_MS) {
+      tapTimestamps = [];
+    }
+    tapTimestamps.push(now);
+
+    const bpm = calculateTapTempo(tapTimestamps);
+    if (bpm === null) {
+      if (metronomeHelp) {
+        metronomeHelp.textContent = "Toque mais uma vez para medir o andamento.";
+      }
+      return;
+    }
+
+    if (metronomeBpmInput) {
+      metronomeBpmInput.value = String(bpm);
+      metronomeBpmInput.dispatchEvent(new Event("change"));
+    }
+  });
+}
+
 if (toggleMetronomeButton) {
   toggleMetronomeButton.addEventListener("click", () => {
     if (metronomeActive) {
@@ -1365,6 +1555,7 @@ function renderStudioOverview() {
   renderEquipmentStatus();
   renderRecentActivity();
   renderStudyStatistics();
+  renderPracticeInsights();
 }
 
 // ---------- STUDY HISTORY ----------
@@ -2034,6 +2225,29 @@ function renderGoalEvolution() {
   }
 }
 
+// Dias seguidos com pelo menos uma prática de 1 minuto. Se hoje ainda não
+// praticou, a sequência de ontem continua valendo até o fim do dia.
+function calculatePracticeStreak(sessionList, referenceDate = new Date()) {
+  const practicedDays = new Set();
+  sessionList.forEach(session => {
+    const timestamp = getSessionTimestamp(session);
+    if (timestamp === null || Number(session.duration || 0) < 60) return;
+    practicedDays.add(getLocalDayStart(new Date(timestamp)));
+  });
+
+  let cursor = getLocalDayStart(referenceDate);
+  if (!practicedDays.has(cursor)) {
+    cursor = getLocalDayStartOffset(-1, referenceDate);
+  }
+
+  let streak = 0;
+  while (practicedDays.has(cursor)) {
+    streak += 1;
+    cursor = getLocalDayStartOffset(-1, new Date(cursor));
+  }
+  return streak;
+}
+
 function renderStudyStatistics() {
   const now = new Date();
   const todayStart = getLocalDayStart(now);
@@ -2063,9 +2277,878 @@ function renderStudyStatistics() {
   if (weeklyElement) weeklyElement.textContent = formatStudyDuration(weeklySeconds);
   if (monthlyElement) monthlyElement.textContent = formatStudyDuration(monthlySeconds);
 
+  const streakElement = document.getElementById("practiceStreak");
+  if (streakElement) {
+    const streak = calculatePracticeStreak(sessions, now);
+    streakElement.textContent = streak === 1 ? "1 dia" : `${streak} dias`;
+  }
+
   renderInstrumentRanking(monthStart, monthEnd);
   renderGoalEvolution();
+  renderPracticeHeatmap(now);
 }
+
+function formatCoachDuration(seconds) {
+  const minutes = Math.max(0, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}min`;
+}
+
+// ---------- MAPA DE CALOR ----------
+// Uma célula por dia, colunas de domingo a sábado, nas últimas semanas.
+
+const HEATMAP_LEVEL_MINUTES = [15, 30, 60];
+
+function getHeatmapLevel(seconds) {
+  if (!(seconds > 0)) return 0;
+  const minutes = seconds / 60;
+  const index = HEATMAP_LEVEL_MINUTES.findIndex(limit => minutes < limit);
+  return index === -1 ? 4 : index + 1;
+}
+
+function buildPracticeHeatmap(sessionList, now = new Date(), weeks = 26) {
+  const totals = new Map();
+  sessionList.forEach(session => {
+    const timestamp = getSessionTimestamp(session);
+    if (timestamp === null) return;
+    const day = getLocalDayStart(new Date(timestamp));
+    totals.set(day, (totals.get(day) || 0) + Number(session.duration || 0));
+  });
+
+  const firstOffset = -((weeks - 1) * 7 + now.getDay());
+  const days = [];
+  for (let offset = firstOffset; offset <= 0; offset += 1) {
+    const dayStart = getLocalDayStartOffset(offset, now);
+    const seconds = totals.get(dayStart) || 0;
+    days.push({ dayStart, seconds, level: getHeatmapLevel(seconds) });
+  }
+
+  return { days, practicedDays: days.filter(day => day.seconds > 0).length };
+}
+
+function renderPracticeHeatmap(now = new Date()) {
+  const container = document.getElementById("practiceHeatmap");
+  if (!container) return;
+
+  const { days, practicedDays } = buildPracticeHeatmap(sessions, now);
+  container.replaceChildren();
+  days.forEach(day => {
+    const cell = document.createElement("span");
+    cell.className = "heatmap-cell";
+    cell.dataset.level = String(day.level);
+    cell.title = `${formatDate(day.dayStart)}: ${
+      day.seconds > 0 ? formatCoachDuration(day.seconds) : "sem prática"
+    }`;
+    container.appendChild(cell);
+  });
+
+  const summary = document.getElementById("heatmapSummary");
+  if (summary) {
+    summary.textContent = practicedDays === 0
+      ? "Nenhum dia com prática ainda."
+      : `${practicedDays} ${practicedDays === 1 ? "dia" : "dias"} com prática nas últimas 26 semanas.`;
+  }
+  container.setAttribute(
+    "aria-label",
+    `Mapa de calor da prática diária: ${practicedDays} dias com prática nas últimas 26 semanas.`
+  );
+}
+
+// ---------- COACH DE PRÁTICA ----------
+// Lê histórico, metas e agenda para sugerir o próximo passo. Tudo é calculado
+// no aparelho, sem enviar dados a lugar nenhum.
+
+const DIFFICULTY_STOPWORDS = new Set(
+  ("ainda algumas alguns antes aqui assim agora bem cada coisa coisas como consegui conseguir " +
+    "conseguia depois dessa desse dificil dificuldade dificuldades entre essa esse esta este estava " +
+    "estou faltou fazer ficar ficou hoje isso mais mesmo minha minhas muita muitas muito muitos " +
+    "musica nada nunca outra outro parte partes pela pelas pelo pelos pouco quando quase sempre " +
+    "sobre tambem tenho tive tocar tocando toquei tudo vezes").split(" ")
+);
+
+function getDifficultyWordKey(word) {
+  const key = word.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  // "acordes" e "acorde" contam como a mesma dificuldade.
+  return key.length > 4 && key.endsWith("s") ? key.slice(0, -1) : key;
+}
+
+function findRecurringDifficulty(sessionList, since) {
+  const counts = new Map();
+
+  sessionList.forEach(session => {
+    const timestamp = getSessionTimestamp(session);
+    const text = String(session.difficulty || "").trim();
+    if (timestamp === null || timestamp < since || !text) return;
+
+    const keys = new Map();
+    text.toLocaleLowerCase("pt-BR").split(/[^\p{L}\p{N}]+/u).forEach(word => {
+      const key = getDifficultyWordKey(word);
+      if (word.length < 4 || DIFFICULTY_STOPWORDS.has(key) || DIFFICULTY_STOPWORDS.has(`${key}s`)) return;
+      if (!keys.has(key)) keys.set(key, word);
+    });
+
+    keys.forEach((word, key) => {
+      const entry = counts.get(key) || {
+        word, count: 0, examples: [], instrumentId: null, latest: -Infinity
+      };
+      entry.count += 1;
+      if (entry.examples.length < 3) entry.examples.push(text);
+      if (timestamp > entry.latest) {
+        entry.latest = timestamp;
+        entry.instrumentId = session.instrumentId ?? null;
+      }
+      counts.set(key, entry);
+    });
+  });
+
+  let best = null;
+  counts.forEach(entry => {
+    if (entry.count < 2) return;
+    if (
+      !best ||
+      entry.count > best.count ||
+      (entry.count === best.count && entry.word.length > best.word.length)
+    ) {
+      best = entry;
+    }
+  });
+
+  return best && {
+    word: best.word,
+    count: best.count,
+    examples: best.examples,
+    instrumentId: best.instrumentId
+  };
+}
+
+const PRACTICE_PERIODS = [
+  { label: "de madrugada", from: 0, to: 6 },
+  { label: "de manhã", from: 6, to: 12 },
+  { label: "à tarde", from: 12, to: 18 },
+  { label: "à noite", from: 18, to: 24 }
+];
+
+function buildPracticeInsights({
+  sessionList = [],
+  instrumentList = [],
+  goals = { weekly: 0 },
+  showList = [],
+  now = new Date()
+} = {}) {
+  if (instrumentList.length === 0 && sessionList.length === 0) {
+    return [{
+      type: "welcome",
+      title: "Monte seu estúdio",
+      text: "Cadastre um instrumento e registre a primeira sessão. A partir daí, este painel sugere o que praticar com base no seu histórico.",
+      action: { kind: "instruments", label: "Cadastrar instrumento" }
+    }];
+  }
+
+  const insights = [];
+  const todayStart = getLocalDayStart(now);
+  const daysBetween = (later, earlier) => Math.round((later - earlier) / 86400000);
+  const timedSessions = sessionList
+    .map(session => ({ session, timestamp: getSessionTimestamp(session) }))
+    .filter(item => item.timestamp !== null);
+
+  // Show chegando
+  const nextShow = showList
+    .filter(show =>
+      show.status !== "Cancelado" &&
+      show.status !== "Concluido" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(show.date || ""))
+    )
+    .map(show => {
+      const [year, month, day] = show.date.split("-").map(Number);
+      return { show, dayStart: new Date(year, month - 1, day).getTime() };
+    })
+    .filter(item => item.dayStart >= todayStart)
+    .sort((a, b) => a.dayStart - b.dayStart)[0];
+
+  if (nextShow) {
+    const days = daysBetween(nextShow.dayStart, todayStart);
+    if (days <= 14) {
+      const when = days === 0 ? "é hoje" : days === 1 ? "é amanhã" : `é em ${days} dias`;
+      const songs = nextShow.show.setlist?.length || 0;
+      insights.push({
+        type: "show",
+        priority: days <= 3 ? 1 : 5,
+        title: `${nextShow.show.name} ${when}`,
+        text: songs
+          ? `Toque as ${songs} ${songs === 1 ? "música" : "músicas"} da setlist em sequência no modo palco, sem parar, como no dia do show.`
+          : "A setlist ainda está vazia. Defina a ordem das músicas para ensaiar com antecedência.",
+        action: songs
+          ? { kind: "stage", showId: nextShow.show.id, label: "Ensaiar no modo palco" }
+          : { kind: "band", label: "Montar setlist" }
+      });
+    }
+  }
+
+  // Sequência em risco
+  const streak = calculatePracticeStreak(sessionList, now);
+  const practicedToday = timedSessions.some(
+    ({ session, timestamp }) => timestamp >= todayStart && Number(session.duration || 0) >= 60
+  );
+  if (streak > 0 && !practicedToday) {
+    insights.push({
+      type: "streak",
+      priority: 2,
+      title: `Sua sequência de ${streak} ${streak === 1 ? "dia" : "dias"} depende de hoje`,
+      text: "Ainda não há prática registrada hoje. Dez minutos já mantêm a sequência.",
+      action: { kind: "practice", label: "Iniciar prática" }
+    });
+  }
+
+  // Dificuldade recorrente
+  const recurring = findRecurringDifficulty(sessionList, getLocalDayStartOffset(-30, now));
+  if (recurring) {
+    insights.push({
+      type: "difficulty",
+      priority: 3,
+      title: `“${recurring.word}” voltou a aparecer`,
+      text: `Você citou isso como dificuldade em ${recurring.count} sessões nos últimos 30 dias. Isolar o trecho num treino curto e lento costuma render mais que repetir a música inteira.`,
+      action: {
+        kind: "plan-difficulty",
+        word: recurring.word,
+        examples: recurring.examples,
+        instrumentId: recurring.instrumentId,
+        label: "Montar treino focado"
+      }
+    });
+  }
+
+  // Meta semanal
+  const weekStart = getLocalDayStartOffset(-6, now);
+  const tomorrow = getLocalDayStartOffset(1, now);
+  const weeklySeconds = timedSessions
+    .filter(({ timestamp }) => timestamp >= weekStart && timestamp < tomorrow)
+    .reduce((total, { session }) => total + Number(session.duration || 0), 0);
+  const weeklyTarget = (Number(goals.weekly) || 0) * 60;
+  if (weeklyTarget > 0) {
+    const percentage = Math.min(100, Math.round((weeklySeconds / weeklyTarget) * 100));
+    if (weeklySeconds < weeklyTarget) {
+      insights.push({
+        type: "goal",
+        priority: 4,
+        title: `Faltam ${formatCoachDuration(Math.max(60, weeklyTarget - weeklySeconds))} para a meta semanal`,
+        text: `Você já cumpriu ${percentage}% da meta nos últimos 7 dias.`,
+        action: { kind: "practice", label: "Praticar agora" }
+      });
+    } else {
+      insights.push({
+        type: "goal",
+        priority: 7,
+        title: "Meta semanal cumprida",
+        text: `Foram ${formatCoachDuration(weeklySeconds)} de prática nos últimos 7 dias. Talvez seja hora de aumentar a meta.`,
+        action: { kind: "goals", label: "Ajustar metas" }
+      });
+    }
+  }
+
+  // Instrumento esquecido: só faz sentido se você costuma ligar sessões a
+  // instrumentos; senão, toda prática livre pareceria abandono.
+  const linksInstruments = timedSessions.some(
+    ({ session, timestamp }) =>
+      session.instrumentId != null && timestamp >= getLocalDayStartOffset(-30, now)
+  );
+  if (linksInstruments) {
+    const lastPractice = new Map();
+    timedSessions.forEach(({ session, timestamp }) => {
+      if (session.instrumentId == null) return;
+      const key = String(session.instrumentId);
+      if (!lastPractice.has(key) || timestamp > lastPractice.get(key)) {
+        lastPractice.set(key, timestamp);
+      }
+    });
+
+    let neglected = null;
+    instrumentList.forEach(instrument => {
+      const last = lastPractice.get(String(instrument.id));
+      const reference = last ?? Number(instrument.createdAt || instrument.id);
+      if (!Number.isFinite(reference) || reference <= 0) return;
+      const idle = daysBetween(todayStart, getLocalDayStart(new Date(reference)));
+      if (idle >= 7 && (!neglected || idle > neglected.idle)) {
+        neglected = { instrument, idle, never: last === undefined };
+      }
+    });
+
+    if (neglected) {
+      insights.push({
+        type: "instrument",
+        priority: 6,
+        title: neglected.never
+          ? `${neglected.instrument.name} ainda não entrou nos estudos`
+          : `${neglected.idle} dias sem praticar ${neglected.instrument.name}`,
+        text: neglected.never
+          ? `Cadastrado há ${neglected.idle} dias e sem nenhuma sessão registrada. Uma sessão curta já põe o instrumento em uso.`
+          : "Parado, o instrumento perde a afinação e você perde a familiaridade com ele. Uma sessão curta de revisão ajuda a retomar.",
+        action: {
+          kind: "plan-instrument",
+          instrumentId: neglected.instrument.id,
+          label: "Planejar prática"
+        }
+      });
+    }
+  }
+
+  // Horário em que você rende mais
+  if (timedSessions.length >= 6) {
+    const periods = PRACTICE_PERIODS.map(period => ({ ...period, seconds: 0, count: 0 }));
+    let totalSeconds = 0;
+    timedSessions.forEach(({ session, timestamp }) => {
+      const hour = new Date(timestamp).getHours();
+      const period = periods.find(item => hour >= item.from && hour < item.to);
+      const duration = Number(session.duration || 0);
+      period.seconds += duration;
+      period.count += 1;
+      totalSeconds += duration;
+    });
+    const overallAverage = totalSeconds / timedSessions.length;
+    const best = periods
+      .filter(period => period.count >= 2)
+      .map(period => ({ ...period, average: period.seconds / period.count }))
+      .sort((a, b) => b.average - a.average)[0];
+
+    if (best && overallAverage > 0 && best.average >= overallAverage * 1.25) {
+      insights.push({
+        type: "rhythm",
+        priority: 8,
+        title: `Você rende mais ${best.label}`,
+        text: `Suas sessões ${best.label} duram em média ${formatCoachDuration(best.average)}, contra ${formatCoachDuration(overallAverage)} no geral. Reserve esse horário para o material mais difícil.`
+      });
+    }
+  }
+
+  return insights
+    .sort((a, b) => a.priority - b.priority)
+    .slice(0, 3)
+    .map(({ priority, ...insight }) => insight);
+}
+
+const INSIGHT_LABELS = {
+  welcome: "PRIMEIROS PASSOS",
+  show: "AGENDA",
+  streak: "SEQUÊNCIA",
+  difficulty: "DIFICULDADE RECORRENTE",
+  goal: "META",
+  instrument: "INSTRUMENTO",
+  rhythm: "SEU RITMO",
+  done: "TUDO EM DIA"
+};
+
+function renderPracticeInsights() {
+  const container = document.getElementById("practiceInsights");
+  if (!container) return;
+
+  let insights = buildPracticeInsights({
+    sessionList: sessions,
+    instrumentList: instruments,
+    goals: practiceGoals,
+    showList: shows,
+    now: new Date()
+  });
+  if (insights.length === 0) {
+    insights = [{
+      type: "done",
+      title: "Nada pendente por aqui",
+      text: "Continue registrando dificuldades e anotações nas sessões: quanto mais detalhes, mais específicas ficam as sugestões."
+    }];
+  }
+
+  container.replaceChildren();
+  insights.forEach(insight => {
+    const card = document.createElement("article");
+    card.className = `insight-card insight-${insight.type}`;
+
+    const eyebrow = document.createElement("span");
+    eyebrow.className = "panel-eyebrow";
+    eyebrow.textContent = INSIGHT_LABELS[insight.type] || "SUGESTÃO";
+
+    const title = document.createElement("h3");
+    title.textContent = insight.title;
+
+    const text = document.createElement("p");
+    text.textContent = insight.text;
+
+    card.append(eyebrow, title, text);
+
+    if (insight.action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-secondary btn-small";
+      button.textContent = insight.action.label;
+      button.addEventListener("click", () => handlePracticeInsightAction(insight.action));
+      card.appendChild(button);
+    }
+
+    container.appendChild(card);
+  });
+}
+
+function scrollToSection(id, focusId) {
+  showDashboard();
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+function preparePlannedPractice({ instrumentId = null, objective = "", content = "" }) {
+  if (sessionActive) {
+    showNotice("Finalize ou reinicie a prática atual antes de começar outra.", "error");
+    return;
+  }
+
+  playlistPracticeTrack = null;
+  if (sessionMode) {
+    sessionMode.value = "planned";
+    sessionMode.dispatchEvent(new Event("change"));
+  }
+  if (plannedInstrument) {
+    const instrument = instruments.find(item => String(item.id) === String(instrumentId));
+    if (instrument) {
+      plannedInstrument.value = String(instrument.id);
+    } else if (instruments.length === 1) {
+      plannedInstrument.value = String(instruments[0].id);
+    }
+  }
+  if (plannedObjective) plannedObjective.value = objective;
+  if (plannedContent) plannedContent.value = content;
+
+  const needsInstrument = plannedInstrument && !plannedInstrument.value;
+  scrollToSection("studies", needsInstrument ? "plannedInstrument" : "startButton");
+  showNotice(
+    needsInstrument
+      ? "Treino preenchido. Escolha o instrumento e inicie o cronômetro."
+      : "Treino preenchido. Inicie o cronômetro quando estiver pronto."
+  );
+}
+
+function renderPracticeRoutines() {
+  const container = document.getElementById("practiceRoutines");
+  if (!container) return;
+
+  container.replaceChildren();
+  PRACTICE_ROUTINES.forEach(routine => {
+    const card = document.createElement("article");
+    card.className = "practice-routine";
+
+    const heading = document.createElement("div");
+    heading.className = "practice-routine-heading";
+
+    const title = document.createElement("h4");
+    title.textContent = routine.title;
+
+    const duration = document.createElement("span");
+    duration.textContent = `${routine.duration} min`;
+
+    const description = document.createElement("p");
+    description.textContent = routine.content;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary btn-small";
+    button.textContent = "Usar rotina";
+    button.addEventListener("click", () => {
+      if (instruments.length === 0) {
+        showNotice("Cadastre um instrumento antes de usar uma rotina.", "error");
+        scrollToSection("instruments", "instrumentName");
+        return;
+      }
+
+      preparePlannedPractice({
+        instrumentId: instruments.length === 1 ? instruments[0].id : null,
+        objective: routine.objective,
+        content: routine.content
+      });
+      container.querySelectorAll(".practice-routine").forEach(item => {
+        item.classList.toggle("is-selected", item === card);
+      });
+    });
+
+    heading.append(title, duration);
+    card.append(heading, description, button);
+    container.appendChild(card);
+  });
+}
+
+function handlePracticeInsightAction(action) {
+  switch (action.kind) {
+    case "instruments":
+      scrollToSection("instruments", "instrumentName");
+      break;
+    case "band":
+      scrollToSection("band", "showName");
+      break;
+    case "goals":
+      scrollToSection("goals", "weeklyGoal");
+      break;
+    case "practice":
+      scrollToSection("studies", "startButton");
+      break;
+    case "stage": {
+      const show = shows.find(item => String(item.id) === String(action.showId));
+      if (show) openStageMode(show);
+      break;
+    }
+    case "plan-instrument":
+      preparePlannedPractice({
+        instrumentId: action.instrumentId,
+        objective: "Retomar o instrumento",
+        content: "Afinar, aquecer por 5 minutos, revisar uma música que você já toca e terminar com um exercício técnico curto."
+      });
+      break;
+    case "plan-difficulty":
+      preparePlannedPractice({
+        instrumentId: action.instrumentId,
+        objective: `Superar a dificuldade: ${action.word}`,
+        content:
+          `Anotações recentes: ${action.examples.join(" / ")}. ` +
+          "Isole só esse trecho, toque devagar com o metrônomo e use a escada de andamento para subir o BPM aos poucos."
+      });
+      break;
+    default:
+      break;
+  }
+}
+
+// ---------- METRÔNOMO: COMPASSO E ESCADA ----------
+
+if (speedLadderToggle) {
+  speedLadderToggle.addEventListener("change", () => {
+    if (speedLadderFields) speedLadderFields.hidden = !speedLadderToggle.checked;
+    const bpm = Number(metronomeBpmInput?.value);
+    if (
+      speedLadderToggle.checked &&
+      speedLadderTargetInput &&
+      Number(speedLadderTargetInput.value) <= bpm
+    ) {
+      speedLadderTargetInput.value = String(Math.min(240, bpm + 20));
+    }
+    if (metronomeActive) startMetronome(bpm);
+  });
+}
+
+[metronomeMeterSelect, speedLadderStepInput, speedLadderBarsInput, speedLadderTargetInput]
+  .forEach(control => {
+    if (!control) return;
+    control.addEventListener("change", () => {
+      if (metronomeActive) startMetronome(Number(metronomeBpmInput?.value));
+    });
+  });
+
+// ---------- DESAFIO DE RITMO ----------
+
+const rhythmBpmSelect = document.getElementById("rhythmBpm");
+const rhythmStartButton = document.getElementById("startRhythmChallenge");
+const rhythmTapButton = document.getElementById("tapRhythm");
+const rhythmScore = document.getElementById("rhythmScore");
+const rhythmFeedback = document.getElementById("rhythmFeedback");
+let rhythmChallenge = null;
+
+function calculateRhythmAccuracy(targetBpm, tapTimes) {
+  if (
+    !Number.isFinite(targetBpm) ||
+    targetBpm <= 0 ||
+    !Array.isArray(tapTimes) ||
+    tapTimes.length < 4
+  ) {
+    return null;
+  }
+
+  const intervals = tapTimes.slice(1).map((time, index) => time - tapTimes[index]);
+  if (intervals.some(interval => !Number.isFinite(interval) || interval <= 0)) {
+    return null;
+  }
+
+  const targetInterval = 60_000 / targetBpm;
+  const averageInterval = intervals.reduce((sum, interval) => sum + interval, 0) / intervals.length;
+  const errorRate = Math.abs(averageInterval - targetInterval) / targetInterval;
+  return Math.max(0, Math.round(100 - (errorRate * 100)));
+}
+
+function resetRhythmChallenge() {
+  if (rhythmChallenge?.timeouts) {
+    rhythmChallenge.timeouts.forEach(timer => clearTimeout(timer));
+  }
+  rhythmChallenge = null;
+  if (rhythmTapButton) rhythmTapButton.disabled = true;
+}
+
+async function startRhythmChallenge() {
+  resetRhythmChallenge();
+
+  const bpm = Number(rhythmBpmSelect?.value || 80);
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) {
+    showNotice("Este navegador não permite reproduzir o desafio de ritmo.", "error");
+    return;
+  }
+
+  try {
+    const context = new AudioContextConstructor();
+    await context.resume();
+    const interval = 60_000 / bpm;
+    const timeouts = [];
+    rhythmChallenge = {
+      bpm,
+      context,
+      taps: [],
+      acceptingTaps: false,
+      timeouts
+    };
+
+    if (rhythmStartButton) rhythmStartButton.disabled = true;
+    if (rhythmScore) rhythmScore.textContent = "Escute...";
+    if (rhythmFeedback) rhythmFeedback.textContent = "Siga os quatro pulsos e deixe o ritmo entrar.";
+
+    for (let beat = 0; beat < 4; beat += 1) {
+      timeouts.push(setTimeout(() => {
+        playMetronomeClick(context, context.currentTime, beat === 0);
+      }, beat * interval));
+    }
+
+    timeouts.push(setTimeout(() => {
+      if (!rhythmChallenge || rhythmChallenge.context !== context) return;
+      rhythmChallenge.acceptingTaps = true;
+      if (rhythmTapButton) rhythmTapButton.disabled = false;
+      if (rhythmScore) rhythmScore.textContent = "Sua vez!";
+      if (rhythmFeedback) rhythmFeedback.textContent = "Toque quatro vezes no mesmo espaço entre os pulsos.";
+      rhythmTapButton?.focus();
+    }, 4 * interval));
+  } catch (error) {
+    console.error("Não foi possível iniciar o desafio de ritmo:", error);
+    resetRhythmChallenge();
+    showNotice("Não foi possível iniciar o desafio de ritmo.", "error");
+  }
+}
+
+function tapRhythm() {
+  if (!rhythmChallenge?.acceptingTaps) return;
+
+  rhythmChallenge.taps.push(performance.now());
+  const remaining = 4 - rhythmChallenge.taps.length;
+  if (remaining > 0) {
+    if (rhythmScore) rhythmScore.textContent = `${remaining} ${remaining === 1 ? "pulso" : "pulsos"}`;
+    if (rhythmFeedback) rhythmFeedback.textContent = "Continue no mesmo ritmo.";
+    return;
+  }
+
+  const accuracy = calculateRhythmAccuracy(rhythmChallenge.bpm, rhythmChallenge.taps);
+  const message = accuracy >= 90
+    ? "Muito firme! Seu pulso ficou muito próximo do andamento."
+    : accuracy >= 70
+      ? "Bom ritmo. Tente manter o intervalo sempre igual."
+      : "Continue praticando: pense em uma palavra curta a cada pulso.";
+
+  if (rhythmScore) rhythmScore.textContent = `${accuracy}%`;
+  if (rhythmFeedback) rhythmFeedback.textContent = message;
+  if (rhythmTapButton) rhythmTapButton.disabled = true;
+  if (rhythmStartButton) rhythmStartButton.disabled = false;
+  rhythmChallenge.acceptingTaps = false;
+  rhythmChallenge.context.close().catch(() => {});
+  rhythmChallenge = null;
+}
+
+rhythmStartButton?.addEventListener("click", startRhythmChallenge);
+rhythmTapButton?.addEventListener("click", tapRhythm);
+
+// ---------- TREINO DE OUVIDO ----------
+
+const earLevelSelect = document.getElementById("earLevel");
+const earDirectionSelect = document.getElementById("earDirection");
+const earNewQuestionButton = document.getElementById("earNewQuestion");
+const earReplayButton = document.getElementById("earReplay");
+const earOptionsElement = document.getElementById("earOptions");
+const earFeedback = document.getElementById("earFeedback");
+let earQuestion = null;
+let earAnswered = false;
+let earCurrentStreak = 0;
+let earAudioContext = null;
+
+function normalizeEarTrainingStats(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("As estatísticas do treino de ouvido são inválidas.");
+  }
+  const stats = {
+    answered: Number(data.answered ?? 0),
+    correct: Number(data.correct ?? 0),
+    bestStreak: Number(data.bestStreak ?? 0)
+  };
+  if (
+    !Object.values(stats).every(value => Number.isSafeInteger(value) && value >= 0) ||
+    stats.correct > stats.answered ||
+    stats.bestStreak > stats.correct
+  ) {
+    throw new Error("As estatísticas do treino de ouvido são inválidas.");
+  }
+  return stats;
+}
+
+function loadEarTrainingStats() {
+  try {
+    const raw = localStorage.getItem(EAR_TRAINING_KEY);
+    if (raw === null) return { answered: 0, correct: 0, bestStreak: 0 };
+    return normalizeEarTrainingStats(JSON.parse(raw));
+  } catch (error) {
+    console.error("Erro ao carregar o treino de ouvido:", error);
+    storageReadErrors.add(EAR_TRAINING_KEY);
+    showNotice(
+      "Não foi possível ler o placar do treino de ouvido. Restaure um backup para recuperá-lo.",
+      "error"
+    );
+    return { answered: 0, correct: 0, bestStreak: 0 };
+  }
+}
+
+let earTrainingStats = loadEarTrainingStats();
+
+function saveEarTrainingStats() {
+  if (!canWriteStorageKey(EAR_TRAINING_KEY)) return false;
+  try {
+    localStorage.setItem(EAR_TRAINING_KEY, JSON.stringify(earTrainingStats));
+    return true;
+  } catch (error) {
+    console.error(error);
+    showNotice("Não foi possível salvar o placar do treino de ouvido.", "error");
+    return false;
+  }
+}
+
+function renderEarStats() {
+  const accuracy = document.getElementById("earAccuracy");
+  const streak = document.getElementById("earStreak");
+  const best = document.getElementById("earBest");
+  const { answered, correct, bestStreak } = earTrainingStats;
+  if (accuracy) accuracy.textContent = `${answered ? Math.round((correct / answered) * 100) : 0}%`;
+  if (streak) streak.textContent = String(earCurrentStreak);
+  if (best) best.textContent = String(bestStreak);
+}
+
+function playEarTone(context, frequency, start, duration) {
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = "triangle";
+  oscillator.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.3, start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.05);
+}
+
+async function playEarQuestion() {
+  if (!earQuestion) return;
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) {
+    showNotice("Este navegador não oferece suporte a áudio.", "error");
+    return;
+  }
+  if (!earAudioContext || earAudioContext.state === "closed") {
+    earAudioContext = new AudioContextConstructor();
+  }
+  await earAudioContext.resume().catch(() => {});
+
+  const music = window.SONORA_MUSIC;
+  const [first, second] = earQuestion.notes.map(midi => music.midiToFrequency(midi));
+  const start = earAudioContext.currentTime + 0.05;
+  if (earQuestion.direction === "harm") {
+    playEarTone(earAudioContext, first, start, 1.5);
+    playEarTone(earAudioContext, second, start, 1.5);
+  } else {
+    playEarTone(earAudioContext, first, start, 0.8);
+    playEarTone(earAudioContext, second, start + 0.75, 1);
+  }
+}
+
+function renderEarOptions() {
+  if (!earOptionsElement || !earQuestion) return;
+  earOptionsElement.replaceChildren();
+  earQuestion.options.forEach(interval => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ear-option";
+    button.dataset.semitones = String(interval.semitones);
+    const short = document.createElement("strong");
+    short.textContent = interval.short;
+    const name = document.createElement("span");
+    name.textContent = interval.name;
+    button.append(short, name);
+    button.addEventListener("click", () => answerEarQuestion(interval, button));
+    earOptionsElement.appendChild(button);
+  });
+}
+
+function newEarQuestion() {
+  const music = window.SONORA_MUSIC;
+  if (!music) return;
+  earQuestion = music.createIntervalQuestion(
+    earLevelSelect?.value || "basico",
+    earDirectionSelect?.value || "asc"
+  );
+  earAnswered = false;
+  renderEarOptions();
+  if (earReplayButton) earReplayButton.disabled = false;
+  if (earNewQuestionButton) earNewQuestionButton.textContent = "Pular intervalo";
+  if (earFeedback) {
+    earFeedback.className = "ear-feedback";
+    earFeedback.textContent = "Qual intervalo você ouviu?";
+  }
+  playEarQuestion();
+}
+
+function answerEarQuestion(interval, chosenButton) {
+  if (!earQuestion || earAnswered) return;
+  earAnswered = true;
+
+  const correctInterval = earQuestion.interval;
+  const isCorrect = interval.semitones === correctInterval.semitones;
+  const previousStats = earTrainingStats;
+  earCurrentStreak = isCorrect ? earCurrentStreak + 1 : 0;
+  earTrainingStats = {
+    answered: previousStats.answered + 1,
+    correct: previousStats.correct + (isCorrect ? 1 : 0),
+    bestStreak: Math.max(previousStats.bestStreak, earCurrentStreak)
+  };
+  if (!saveEarTrainingStats()) earTrainingStats = previousStats;
+
+  earOptionsElement?.querySelectorAll(".ear-option").forEach(button => {
+    button.disabled = true;
+    if (Number(button.dataset.semitones) === correctInterval.semitones) {
+      button.classList.add("is-correct");
+    }
+  });
+  if (!isCorrect) chosenButton.classList.add("is-wrong");
+
+  if (earFeedback) {
+    earFeedback.className = `ear-feedback ${isCorrect ? "is-correct" : "is-wrong"}`;
+    earFeedback.textContent = isCorrect
+      ? `Isso! ${correctInterval.name}.${earCurrentStreak >= 3 ? ` ${earCurrentStreak} seguidos.` : ""}`
+      : `Era ${correctInterval.name.toLocaleLowerCase("pt-BR")}. Ouça de novo e compare.`;
+  }
+  if (earNewQuestionButton) {
+    earNewQuestionButton.textContent = "Próximo intervalo";
+    earNewQuestionButton.focus();
+  }
+  renderEarStats();
+}
+
+if (earNewQuestionButton) earNewQuestionButton.addEventListener("click", newEarQuestion);
+if (earReplayButton) earReplayButton.addEventListener("click", playEarQuestion);
+[earLevelSelect, earDirectionSelect].forEach(control => {
+  if (!control) return;
+  control.addEventListener("change", () => {
+    earQuestion = null;
+    earAnswered = false;
+    earOptionsElement?.replaceChildren();
+    if (earReplayButton) earReplayButton.disabled = true;
+    if (earNewQuestionButton) earNewQuestionButton.textContent = "Tocar intervalo";
+    if (earFeedback) {
+      earFeedback.className = "ear-feedback";
+      earFeedback.textContent = "Configuração alterada. Toque um novo intervalo.";
+    }
+  });
+});
 
 const goalsForm = document.getElementById("goalsForm");
 if (goalsForm) {
@@ -2130,6 +3213,10 @@ async function compressImage(file) {
 
   const context = canvas.getContext("2d");
 
+  // JPEG não tem transparência: sem fundo branco, pixels transparentes
+  // (comum em PNG) viram preto ao salvar.
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
 
@@ -2371,11 +3458,34 @@ function deleteInstrument(id) {
   }
 
   const previousInstruments = [...instruments];
+  const previousGoals = practiceGoals;
+  const hasIndividualGoal = Object.prototype.hasOwnProperty.call(
+    practiceGoals.instruments,
+    id
+  );
 
   instruments = instruments.filter(instrument => instrument.id !== id);
 
+  if (hasIndividualGoal) {
+    const remainingInstrumentGoals = { ...practiceGoals.instruments };
+    delete remainingInstrumentGoals[id];
+    practiceGoals = { ...practiceGoals, instruments: remainingInstrumentGoals };
+
+    // Metas são gravadas antes dos instrumentos: se a gravação de metas falhar,
+    // nada é alterado e o instrumento continua na lista.
+    if (!saveGoals()) {
+      instruments = previousInstruments;
+      practiceGoals = previousGoals;
+      return;
+    }
+  }
+
   if (!saveInstruments()) {
     instruments = previousInstruments;
+    if (hasIndividualGoal) {
+      practiceGoals = previousGoals;
+      saveGoals();
+    }
     return;
   }
 
@@ -2777,6 +3887,7 @@ function createShowDetailItem(label, value) {
 }
 
 function renderShows() {
+  renderPracticeInsights();
   if (!showList) return;
   showList.replaceChildren();
 
@@ -2869,12 +3980,22 @@ function renderShows() {
       duplicateButton.className = "btn btn-secondary";
       duplicateButton.textContent = "Duplicar";
       duplicateButton.addEventListener("click", () => duplicateShow(show));
+      const calendarButton = document.createElement("button");
+      calendarButton.type = "button";
+      calendarButton.className = "btn btn-secondary";
+      calendarButton.textContent = "Calendário";
+      calendarButton.addEventListener("click", () => exportShowToCalendar(show));
       const deleteButton = document.createElement("button");
       deleteButton.type = "button";
       deleteButton.className = "btn btn-danger";
       deleteButton.textContent = "Excluir";
       deleteButton.addEventListener("click", () => deleteShow(show.id));
-      actions.append(printButton, exportButton, shareButton, editButton, duplicateButton, deleteButton);
+      const stageButton = document.createElement("button");
+      stageButton.type = "button";
+      stageButton.className = "btn btn-secondary";
+      stageButton.textContent = "Modo palco";
+      stageButton.addEventListener("click", () => openStageMode(show));
+      actions.append(printButton, exportButton, shareButton, calendarButton, stageButton, editButton, duplicateButton, deleteButton);
       header.append(heading, actions);
 
       const body = document.createElement("div");
@@ -3038,6 +4159,138 @@ function exportShowSetlistCsv(show) {
     console.error("Erro ao exportar setlist:", error);
     showNotice("Não foi possível exportar a setlist.", "error");
   }
+}
+
+function exportShowToCalendar(show) {
+  try {
+    window.SONORA_DATA_TOOLS.exportShowIcs(
+      `sonora-show-${String(show.name).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${show.date || "sem-data"}.ics`,
+      show
+    );
+    showNotice("Evento do show gerado. Abra o arquivo para adicioná-lo ao calendário.");
+  } catch (error) {
+    console.error("Erro ao gerar evento do show:", error);
+    showNotice(error.message || "Não foi possível gerar o evento do show.", "error");
+  }
+}
+
+// ---------- MODO PALCO ----------
+// Tela cheia com uma música por vez, letra grande e navegação por toque,
+// botões ou setas do teclado. Feita para ler a setlist no palco.
+
+function getStageSongIndex(current, delta, total) {
+  if (total <= 0) return 0;
+  return Math.min(total - 1, Math.max(0, current + delta));
+}
+
+let activeStageOverlay = null;
+let stageKeyHandler = null;
+let stageWakeLock = null;
+
+async function keepStageScreenOn() {
+  if (typeof navigator === "undefined" || !navigator.wakeLock) return;
+  try {
+    const sentinel = await navigator.wakeLock.request("screen");
+    if (!activeStageOverlay) {
+      sentinel.release().catch(() => {});
+      return;
+    }
+    stageWakeLock = sentinel;
+  } catch (error) {
+    console.warn("Não foi possível manter a tela ligada no modo palco:", error);
+  }
+}
+
+function closeStageMode() {
+  if (!activeStageOverlay) return;
+  document.removeEventListener("keydown", stageKeyHandler);
+  stageKeyHandler = null;
+  activeStageOverlay.remove();
+  activeStageOverlay = null;
+  if (stageWakeLock) {
+    const sentinel = stageWakeLock;
+    stageWakeLock = null;
+    sentinel.release().catch(() => {});
+  }
+}
+
+function openStageMode(show) {
+  const setlist = show.setlist || [];
+  if (setlist.length === 0) {
+    showNotice("Este show ainda não tem músicas na setlist.", "error");
+    return;
+  }
+
+  closeStageMode();
+  let index = 0;
+
+  const overlay = document.createElement("div");
+  overlay.className = "stage-mode";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", `Modo palco: ${show.name}`);
+
+  const counter = document.createElement("p");
+  counter.className = "stage-counter";
+  const title = document.createElement("h2");
+  title.className = "stage-title";
+  const meta = document.createElement("p");
+  meta.className = "stage-meta";
+  const notes = document.createElement("p");
+  notes.className = "stage-notes";
+
+  const nav = document.createElement("div");
+  nav.className = "stage-nav";
+  const previousButton = document.createElement("button");
+  previousButton.type = "button";
+  previousButton.className = "btn btn-secondary";
+  previousButton.textContent = "← Anterior";
+  const nextButton = document.createElement("button");
+  nextButton.type = "button";
+  nextButton.className = "btn";
+  nextButton.textContent = "Próxima →";
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "btn btn-secondary";
+  closeButton.textContent = "Fechar";
+  nav.append(previousButton, nextButton, closeButton);
+
+  function render() {
+    const song = setlist[index];
+    counter.textContent = `${index + 1} / ${setlist.length}`;
+    title.textContent = song.title;
+    meta.textContent = [
+      song.bpm ? `${song.bpm} BPM` : "",
+      song.click === "sim" ? "Clique ligado" : "",
+      song.instruments || ""
+    ].filter(Boolean).join(" • ");
+    notes.textContent = song.notes || "";
+    previousButton.disabled = index === 0;
+    nextButton.disabled = index === setlist.length - 1;
+  }
+
+  function move(delta) {
+    index = getStageSongIndex(index, delta, setlist.length);
+    render();
+  }
+
+  previousButton.addEventListener("click", () => move(-1));
+  nextButton.addEventListener("click", () => move(1));
+  closeButton.addEventListener("click", closeStageMode);
+
+  stageKeyHandler = event => {
+    if (event.key === "ArrowLeft") move(-1);
+    if (event.key === "ArrowRight") move(1);
+    if (event.key === "Escape") closeStageMode();
+  };
+  document.addEventListener("keydown", stageKeyHandler);
+
+  overlay.append(counter, title, meta, notes, nav);
+  document.body.appendChild(overlay);
+  activeStageOverlay = overlay;
+  render();
+  nextButton.focus();
+  keepStageScreenOn();
 }
 
 function printShow(show) {
@@ -3217,7 +4470,8 @@ function createBackupSnapshot({ includeUnreadable = false } = {}) {
     instruments,
     sessions,
     goals: practiceGoals,
-    shows
+    shows,
+    earTraining: earTrainingStats
   };
 
   if (includeUnreadable && storageReadErrors.size > 0) {
@@ -3335,6 +4589,17 @@ function normalizeBackup(payload) {
     if (target > 0) restoredInstrumentGoals[id] = target;
   });
 
+  // Backups antigos não têm o placar do treino de ouvido: nesse caso o placar
+  // atual do aparelho é mantido.
+  let restoredEarTraining = null;
+  if (payload.earTraining != null) {
+    try {
+      restoredEarTraining = normalizeEarTrainingStats(payload.earTraining);
+    } catch (error) {
+      throw new Error("O backup contém um placar de treino de ouvido inválido.");
+    }
+  }
+
   if (payload.shows != null && !Array.isArray(payload.shows)) {
     throw new Error("O backup contém uma agenda de shows inválida.");
   }
@@ -3406,7 +4671,8 @@ function normalizeBackup(payload) {
     instruments: restoredInstruments,
     sessions: restoredSessions,
     goals: { weekly: weeklyGoal, instruments: restoredInstrumentGoals },
-    shows: restoredShows
+    shows: restoredShows,
+    earTraining: restoredEarTraining
   };
 }
 
@@ -3425,7 +4691,8 @@ function persistRestoredBackup(backup) {
     [INSTRUMENTS_KEY]: localStorage.getItem(INSTRUMENTS_KEY),
     [SESSIONS_KEY]: localStorage.getItem(SESSIONS_KEY),
     [GOALS_KEY]: localStorage.getItem(GOALS_KEY),
-    [SHOWS_KEY]: localStorage.getItem(SHOWS_KEY)
+    [SHOWS_KEY]: localStorage.getItem(SHOWS_KEY),
+    [EAR_TRAINING_KEY]: localStorage.getItem(EAR_TRAINING_KEY)
   };
 
   try {
@@ -3433,6 +4700,9 @@ function persistRestoredBackup(backup) {
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(backup.sessions));
     localStorage.setItem(GOALS_KEY, JSON.stringify(backup.goals));
     localStorage.setItem(SHOWS_KEY, JSON.stringify(backup.shows || []));
+    if (backup.earTraining) {
+      localStorage.setItem(EAR_TRAINING_KEY, JSON.stringify(backup.earTraining));
+    }
   } catch (error) {
     try {
       restoreLocalStorageValues(previousValues);
@@ -3448,7 +4718,15 @@ function persistRestoredBackup(backup) {
   sessions = backup.sessions;
   practiceGoals = backup.goals;
   shows = backup.shows || [];
+  const earTrainingWasUnreadable = storageReadErrors.has(EAR_TRAINING_KEY);
   storageReadErrors.clear();
+  if (backup.earTraining) {
+    earTrainingStats = backup.earTraining;
+  } else if (earTrainingWasUnreadable) {
+    // O backup não trouxe placar: o placar ilegível continua protegido.
+    storageReadErrors.add(EAR_TRAINING_KEY);
+  }
+  renderEarStats();
 
   if (instrumentSearch) instrumentSearch.value = "";
   if (instrumentFilter) instrumentFilter.value = "Todos";
@@ -3548,8 +4826,8 @@ if (restoreBackupFile) {
 
 // ---------- NAVIGATION ----------
 
-const dashboardLink = document.getElementById("dashboardLink");
-const instrumentsLink = document.getElementById("instrumentsLink");
+const mobileMenuButton = document.getElementById("mobileMenuButton");
+const sidebar = document.querySelector(".sidebar");
 
 function setActiveNavigation(link) {
   document.querySelectorAll(".sidebar nav a").forEach(item => {
@@ -3558,41 +4836,162 @@ function setActiveNavigation(link) {
 }
 
 document.querySelectorAll(".sidebar nav a").forEach(link => {
-  link.addEventListener("click", () => setActiveNavigation(link));
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    const targetId = link.getAttribute("href")?.slice(1);
+    if (!targetId) return;
+
+    setActiveNavigation(link);
+    showDashboard();
+    document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" });
+    history.replaceState(null, "", `#${targetId}`);
+    sidebar?.classList.remove("menu-open");
+    mobileMenuButton?.setAttribute("aria-expanded", "false");
+  });
 });
 
-if (dashboardLink) {
-  dashboardLink.addEventListener("click", event => {
-    event.preventDefault();
-    showDashboard();
-
-    document.getElementById("dashboard")?.scrollIntoView({
-      behavior: "smooth"
-    });
+if (mobileMenuButton && sidebar) {
+  mobileMenuButton.addEventListener("click", () => {
+    const isOpen = sidebar.classList.toggle("menu-open");
+    mobileMenuButton.setAttribute("aria-expanded", String(isOpen));
+    mobileMenuButton.setAttribute("aria-label", isOpen ? "Fechar menu" : "Abrir menu");
   });
 }
 
-if (instrumentsLink) {
-  instrumentsLink.addEventListener("click", event => {
-    event.preventDefault();
-    showDashboard();
+const navigationSections = Array.from(document.querySelectorAll(".sidebar nav a"))
+  .map(link => ({
+    link,
+    element: document.getElementById(link.getAttribute("href")?.slice(1))
+  }))
+  .filter(item => item.element);
 
-    document.getElementById("instruments")?.scrollIntoView({
-      behavior: "smooth"
+if ("IntersectionObserver" in window && navigationSections.length) {
+  const navigationObserver = new IntersectionObserver(entries => {
+    const visible = entries
+      .filter(entry => entry.isIntersecting)
+      .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+    if (!visible) return;
+
+    const match = navigationSections.find(item => item.element === visible.target);
+    if (match) setActiveNavigation(match.link);
+  }, { rootMargin: "-20% 0px -65% 0px", threshold: [0.05, 0.25, 0.5] });
+
+  navigationSections.forEach(({ element }) => navigationObserver.observe(element));
+}
+
+// ---------- COMMAND PALETTE ----------
+
+const commandPalette = document.getElementById("commandPalette");
+const commandSearch = document.getElementById("commandSearch");
+const commandResults = document.getElementById("commandResults");
+const openCommandPaletteButton = document.getElementById("openCommandPalette");
+const closeCommandPaletteButton = document.getElementById("closeCommandPalette");
+const commandItems = [
+  { label: "Ir para o painel", detail: "Visão geral do seu estúdio", keywords: "dashboard inicio", action: () => scrollToSection("dashboard") },
+  { label: "Cadastrar instrumento", detail: "Adicionar equipamento ao estúdio", keywords: "instrumento equipamento", action: () => scrollToSection("instruments", "instrumentName") },
+  { label: "Iniciar prática", detail: "Abrir o cronômetro de estudo", keywords: "praticar timer cronometro estudo", action: () => scrollToSection("studies", "startButton") },
+  { label: "Usar rotina rápida", detail: "Preencher um plano de aquecimento, técnica ou repertório", keywords: "rotina aquecimento tecnica repertorio plano", action: () => scrollToSection("studies", "practiceRoutines") },
+  { label: "Treinar ritmo", detail: "Ouvir quatro pulsos e repetir o andamento", keywords: "ritmo pulso bpm desafio", action: () => scrollToSection("practiceLab", "startRhythmChallenge") },
+  { label: "Revisar metas", detail: "Ajustar objetivos semanais", keywords: "meta objetivo progresso", action: () => scrollToSection("goals", "weeklyGoal") },
+  { label: "Organizar shows", detail: "Banda, setlists e agenda", keywords: "show banda palco setlist", action: () => scrollToSection("band", "showName") },
+  { label: "Ver evolução", detail: "Histórico, estatísticas e constância", keywords: "evolucao historico estatistica", action: () => scrollToSection("evolution") },
+  { label: "Exportar backup", detail: "Salvar uma cópia completa dos dados", keywords: "backup exportar dados json", action: () => document.getElementById("exportBackupButton")?.click() },
+  { label: "Restaurar backup", detail: "Selecionar um arquivo JSON", keywords: "restaurar importar dados json", action: () => document.getElementById("chooseRestoreFile")?.click() }
+];
+let commandSelection = 0;
+
+function renderCommandResults(query = "") {
+  if (!commandResults) return;
+
+  const normalizedQuery = query.trim().toLocaleLowerCase("pt-BR");
+  const matches = commandItems.filter(item =>
+    `${item.label} ${item.detail} ${item.keywords}`.toLocaleLowerCase("pt-BR").includes(normalizedQuery)
+  );
+  commandSelection = Math.min(commandSelection, Math.max(0, matches.length - 1));
+  commandResults.replaceChildren();
+
+  if (matches.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "command-empty";
+    empty.textContent = "Nenhum comando encontrado.";
+    commandResults.appendChild(empty);
+    return;
+  }
+
+  matches.forEach((item, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "command-result";
+    button.classList.toggle("is-selected", index === commandSelection);
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(index === commandSelection));
+
+    const copy = document.createElement("span");
+    copy.className = "command-result-copy";
+    const title = document.createElement("strong");
+    title.textContent = item.label;
+    const detail = document.createElement("span");
+    detail.textContent = item.detail;
+    copy.append(title, detail);
+
+    const hint = document.createElement("kbd");
+    hint.textContent = "Enter";
+    button.append(copy, hint);
+    button.addEventListener("click", () => {
+      closeCommandPalette();
+      item.action();
     });
+    commandResults.appendChild(button);
   });
 }
 
-const bandLink = document.getElementById("bandLink");
-if (bandLink) {
-  bandLink.addEventListener("click", event => {
-    event.preventDefault();
-    showDashboard();
-    document.getElementById("band")?.scrollIntoView({
-      behavior: "smooth"
-    });
-  });
+function openCommandPalette() {
+  if (!commandPalette || typeof commandPalette.showModal !== "function") return;
+  commandPalette.showModal();
+  commandSelection = 0;
+  if (commandSearch) {
+    commandSearch.value = "";
+    commandSearch.focus();
+  }
+  renderCommandResults();
 }
+
+function closeCommandPalette() {
+  if (commandPalette?.open) commandPalette.close();
+}
+
+openCommandPaletteButton?.addEventListener("click", openCommandPalette);
+closeCommandPaletteButton?.addEventListener("click", closeCommandPalette);
+commandSearch?.addEventListener("input", () => {
+  commandSelection = 0;
+  renderCommandResults(commandSearch.value);
+});
+
+commandPalette?.addEventListener("click", event => {
+  if (event.target === commandPalette) closeCommandPalette();
+});
+
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === "k") {
+    event.preventDefault();
+    openCommandPalette();
+    return;
+  }
+
+  if (!commandPalette?.open || !commandResults) return;
+  const visibleButtons = commandResults.querySelectorAll(".command-result");
+  if (visibleButtons.length === 0) return;
+
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    commandSelection = (commandSelection + (event.key === "ArrowDown" ? 1 : -1) + visibleButtons.length) % visibleButtons.length;
+    renderCommandResults(commandSearch?.value || "");
+    commandResults.querySelectorAll(".command-result")[commandSelection]?.focus();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    visibleButtons[commandSelection]?.click();
+  }
+});
 
 // ---------- QUICK ACTIONS ----------
 
@@ -3637,7 +5036,9 @@ if (
 function initializeSonora() {
   renderInstruments();
   renderPracticePlaylist();
+  renderPracticeRoutines();
   renderChordGuide();
+  renderEarStats();
   if (setlistEditor && setlistEditor.children.length === 0) createSetlistRow();
   renderShows();
   refreshStudyInstrumentOptions();

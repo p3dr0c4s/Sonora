@@ -17,6 +17,7 @@
   <meta property="og:locale" content="pt_BR">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
   <title>SONORA | Gestão musical</title>
 
@@ -25,17 +26,31 @@
 
 <body>
 
+  <a class="skip-link" href="#dashboard">Pular para o conteúdo</a>
+
   <div class="app">
 
     <!-- SIDEBAR -->
 
     <aside class="sidebar">
 
-      <div class="logo">SON<span>O</span>RA</div>
+      <div class="sidebar-brand">
+        <div class="logo">SON<span>O</span>RA</div>
+        <button
+          type="button"
+          id="mobileMenuButton"
+          class="mobile-menu-button"
+          aria-label="Abrir menu"
+          aria-expanded="false"
+          aria-controls="primaryNavigation"
+        >
+          <span></span><span></span><span></span>
+        </button>
+      </div>
 
       <p class="sidebar-subtitle">Gestão musical</p>
 
-      <nav>
+      <nav id="primaryNavigation" aria-label="Navegação principal">
         <a href="#dashboard" id="dashboardLink" class="active">
           Dashboard
         </a>
@@ -50,6 +65,10 @@
 
         <a href="#studies">
           Sessões de estudo
+        </a>
+
+        <a href="#practiceLab">
+          Ritmo e ouvido
         </a>
 
         <a href="#goals">
@@ -68,6 +87,11 @@
           Dados
         </a>
       </nav>
+
+      <button type="button" id="openCommandPalette" class="command-shortcut">
+        <span>Atalhos rápidos</span>
+        <kbd>Ctrl K</kbd>
+      </button>
 
       <div class="sidebar-footer">
         Sua música. Sua prática. Seu espaço.
@@ -125,6 +149,19 @@
             <h2 id="practiceTime">0h 0min</h2>
           </div>
 
+        </section>
+
+        <!-- PRACTICE COACH -->
+
+        <section class="coach" aria-labelledby="coachTitle">
+          <div class="coach-heading">
+            <div>
+              <span class="panel-eyebrow">COACH DE PRÁTICA</span>
+              <h2 id="coachTitle">Próximo passo</h2>
+            </div>
+            <p>Sugestões calculadas a partir do seu histórico, das suas metas e da sua agenda.</p>
+          </div>
+          <div id="practiceInsights" class="insight-list"></div>
         </section>
 
         <!-- STUDIO OVERVIEW -->
@@ -332,7 +369,30 @@
               </span>
               <div><p>Neste mês</p><h2 id="monthlyStudyTime">0h 0min</h2></div>
             </article>
+
+            <article class="stat-card statistic-card">
+              <span class="statistic-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 4.5 5 4.5 9.5A4.5 4.5 0 0 1 12 17a4.5 4.5 0 0 1-4.5-4.5C7.5 9.5 9.5 8 12 3Z"/></svg>
+              </span>
+              <div><p>Sequência de dias</p><h2 id="practiceStreak">0 dias</h2></div>
+            </article>
           </div>
+
+          <article class="overview-panel heatmap-panel">
+            <div class="panel-heading">
+              <div><span class="panel-eyebrow">CONSTÂNCIA</span><h3>Mapa de prática</h3></div>
+              <span class="panel-indicator">ÚLTIMAS 26 SEMANAS</span>
+            </div>
+            <div class="heatmap-scroll">
+              <div id="practiceHeatmap" class="practice-heatmap" role="img" aria-label="Mapa de calor da prática diária"></div>
+            </div>
+            <div class="heatmap-footer">
+              <span id="heatmapSummary">Nenhum dia com prática ainda.</span>
+              <span class="heatmap-legend" aria-hidden="true">
+                Menos <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i> Mais
+              </span>
+            </div>
+          </article>
 
           <div class="statistics-panels">
             <article class="overview-panel">
@@ -766,10 +826,45 @@
                     <label for="metronomeBpm">Andamento (BPM)</label>
                     <input type="number" id="metronomeBpm" min="40" max="240" step="1" value="120">
                   </div>
+                  <button type="button" class="btn btn-secondary" id="tapTempo">
+                    Marcar tempo
+                  </button>
                   <button type="button" class="btn btn-secondary" id="toggleMetronome" aria-pressed="false">
                     Ligar clique
                   </button>
                   <span id="metronomeBeatIndicator" class="metronome-beat" aria-hidden="true"></span>
+                </div>
+                <div class="metronome-options">
+                  <div class="form-group">
+                    <label for="metronomeMeter">Compasso</label>
+                    <select id="metronomeMeter">
+                      <option value="2">2/4</option>
+                      <option value="3">3/4</option>
+                      <option value="4" selected>4/4</option>
+                      <option value="6">6/8</option>
+                    </select>
+                  </div>
+                  <label class="ladder-toggle" for="speedLadderToggle">
+                    <input type="checkbox" id="speedLadderToggle">
+                    <span>Escada de andamento</span>
+                  </label>
+                </div>
+                <div id="speedLadderFields" class="speed-ladder-fields" hidden>
+                  <div class="form-group">
+                    <label for="speedLadderStep">Subir (BPM)</label>
+                    <input type="number" id="speedLadderStep" min="1" max="20" step="1" value="4">
+                  </div>
+                  <div class="form-group">
+                    <label for="speedLadderBars">A cada (compassos)</label>
+                    <input type="number" id="speedLadderBars" min="1" max="32" step="1" value="4">
+                  </div>
+                  <div class="form-group">
+                    <label for="speedLadderTarget">Até (BPM)</label>
+                    <input type="number" id="speedLadderTarget" min="41" max="240" step="1" value="140">
+                  </div>
+                  <p class="metronome-help">
+                    Comece abaixo do andamento da música: o clique acelera sozinho e para de subir no alvo.
+                  </p>
                 </div>
                 <p id="metronomeHelp" class="metronome-help">
                   Selecione uma faixa da playlist para iniciar o clique junto com o treino.
@@ -821,13 +916,16 @@
             <div class="history">
 
               <div class="history-header">
-                <h3>Sobre suas sessões</h3>
+                <span class="panel-eyebrow">COMECE MAIS RÁPIDO</span>
+                <h3>Rotinas rápidas</h3>
               </div>
 
               <p class="section-intro">
-                Ao finalizar, registre os detalhes da prática para salvar
-                a sessão e acompanhar sua evolução.
+                Escolha um ponto de partida. A rotina preencherá o plano; você
+                decide quando iniciar o cronômetro.
               </p>
+
+              <div id="practiceRoutines" class="practice-routines"></div>
 
             </div>
 
@@ -861,6 +959,98 @@
               <div id="chordDiagram" class="chord-diagram" aria-live="polite"></div>
             </div>
           </section>
+
+          <div class="practice-lab" id="practiceLab">
+
+            <section class="lab-card rhythm-trainer" aria-labelledby="rhythmTitle">
+              <div class="lab-heading">
+                <div>
+                  <span class="panel-eyebrow">DESAFIO DE RITMO</span>
+                  <h3 id="rhythmTitle">Sinta o pulso</h3>
+                </div>
+                <div class="form-group rhythm-bpm-field">
+                  <label for="rhythmBpm">Andamento</label>
+                  <select id="rhythmBpm">
+                    <option value="60">Lento · 60 BPM</option>
+                    <option value="80" selected>Confortável · 80 BPM</option>
+                    <option value="100">Rápido · 100 BPM</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="rhythm-guide" aria-label="Como funciona">
+                <div>
+                  <span>1</span>
+                  <p>Escute quatro pulsos.</p>
+                </div>
+                <div>
+                  <span>2</span>
+                  <p>Repita o mesmo ritmo.</p>
+                </div>
+                <div>
+                  <span>3</span>
+                  <p>Veja sua precisão.</p>
+                </div>
+              </div>
+
+              <div id="rhythmDisplay" class="rhythm-display" aria-live="polite">
+                <strong id="rhythmScore">Pronto?</strong>
+                <span id="rhythmFeedback">Escolha o andamento e comece quando estiver confortável.</span>
+              </div>
+
+              <div class="rhythm-actions">
+                <button type="button" class="btn" id="startRhythmChallenge">Ouvir pulsos</button>
+                <button type="button" class="btn btn-secondary rhythm-tap-button" id="tapRhythm" disabled>
+                  Tocar ritmo
+                </button>
+              </div>
+              <p class="lab-note">Sem microfone: basta acompanhar o pulso com o botão.</p>
+            </section>
+
+            <section class="lab-card ear-training" aria-labelledby="earTrainingTitle">
+              <div class="lab-heading">
+                <div>
+                  <span class="panel-eyebrow">TREINO DE OUVIDO</span>
+                  <h3 id="earTrainingTitle">Reconheça o intervalo</h3>
+                </div>
+                <div class="ear-stats" aria-label="Seu desempenho">
+                  <span><strong id="earAccuracy">0%</strong> acertos</span>
+                  <span><strong id="earStreak">0</strong> seguidos</span>
+                  <span><strong id="earBest">0</strong> recorde</span>
+                </div>
+              </div>
+
+              <div class="ear-settings">
+                <div class="form-group">
+                  <label for="earLevel">Nível</label>
+                  <select id="earLevel">
+                    <option value="basico">Básico (4 intervalos)</option>
+                    <option value="intermediario">Intermediário (7)</option>
+                    <option value="avancado">Avançado (todos)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="earDirection">Como tocar</label>
+                  <select id="earDirection">
+                    <option value="asc">Melódico ascendente</option>
+                    <option value="desc">Melódico descendente</option>
+                    <option value="harm">Harmônico (juntas)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="ear-actions">
+                <button type="button" class="btn" id="earNewQuestion">Tocar intervalo</button>
+                <button type="button" class="btn btn-secondary" id="earReplay" disabled>Ouvir de novo</button>
+              </div>
+
+              <div id="earOptions" class="ear-options" role="group" aria-label="Qual foi o intervalo?"></div>
+              <p id="earFeedback" class="ear-feedback" aria-live="polite">
+                Toque um intervalo e escolha a resposta. Dica: associe cada um ao início de uma música que você conhece.
+              </p>
+            </section>
+
+          </div>
 
         </section>
 
@@ -1116,9 +1306,30 @@
 
   </div>
 
+  <dialog id="commandPalette" class="command-palette" aria-labelledby="commandPaletteTitle">
+    <div class="command-palette-header">
+      <div>
+        <span class="panel-eyebrow">NAVEGAÇÃO RÁPIDA</span>
+        <h2 id="commandPaletteTitle">Para onde vamos?</h2>
+      </div>
+      <button type="button" id="closeCommandPalette" class="icon-button" aria-label="Fechar">×</button>
+    </div>
+    <label for="commandSearch" class="command-search-label">Buscar uma área ou ação</label>
+    <input
+      type="search"
+      id="commandSearch"
+      class="command-search"
+      placeholder="Ex.: iniciar prática, metas, backup..."
+      autocomplete="off"
+    >
+    <div id="commandResults" class="command-results" role="listbox" aria-label="Comandos disponíveis"></div>
+    <p class="command-palette-help">Use <kbd>↑</kbd> <kbd>↓</kbd> para navegar e <kbd>Enter</kbd> para abrir.</p>
+  </dialog>
+
   <!-- JAVASCRIPT -->
 
   <script src="data-tools.js"></script>
+  <script src="music-tools.js"></script>
   <script src="script.js"></script>
 
 </body>
