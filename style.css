@@ -2514,3 +2514,51 @@ button:disabled {
     padding: 16px;
   }
 }
+
+/* Modo palco: uma música por vez, em tela cheia */
+.stage-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: #11120f;
+  color: #f5f1e6;
+  overflow-y: auto;
+}
+
+.stage-counter,
+.stage-meta,
+.stage-notes {
+  margin: 0;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.stage-title {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(2.25rem, 9vw, 5.5rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.stage-notes {
+  font-size: clamp(1.1rem, 3vw, 1.6rem);
+}
+
+.stage-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.stage-nav .btn {
+  min-height: 56px;
+  min-width: 140px;
+  font-size: 1.1rem;
+}

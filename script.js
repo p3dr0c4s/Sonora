@@ -412,6 +412,16 @@ function playMetronomeClick(context, beatTime, isDownbeat) {
   }, visualDelay);
 }
 
+// Quanto de clique é agendado à frente, em segundos. Em aba oculta, os
+// navegadores limitam setInterval a cerca de 1 disparo por segundo; com 0,1 s
+// de janela, cliques deixavam de ser agendados e o pulso falhava.
+const METRONOME_LOOKAHEAD_VISIBLE_S = 0.1;
+const METRONOME_LOOKAHEAD_HIDDEN_S = 1.2;
+
+function getMetronomeLookahead(isHidden) {
+  return isHidden ? METRONOME_LOOKAHEAD_HIDDEN_S : METRONOME_LOOKAHEAD_VISIBLE_S;
+}
+
 function stopMetronome() {
   metronomeGeneration += 1;
   metronomeActive = false;
@@ -459,7 +469,10 @@ function startMetronome(bpm) {
       metronomeNextBeatAt = context.currentTime + 0.03;
       updateMetronomeControls(true);
       metronomeScheduler = setInterval(() => {
-        while (metronomeNextBeatAt < context.currentTime + 0.1) {
+        const lookahead = getMetronomeLookahead(
+          typeof document !== "undefined" && document.hidden === true
+        );
+        while (metronomeNextBeatAt < context.currentTime + lookahead) {
           playMetronomeClick(
             context,
             metronomeNextBeatAt,
@@ -653,9 +666,51 @@ function startTimer() {
   ) {
     startMetronome(pendingSessionPlan.metronomeBpm);
   }
+
+  acquireWakeLock();
 }
 
+// ---------- TELA SEMPRE LIGADA ----------
+// Mantém a tela acesa enquanto o cronômetro está rodando. O navegador libera
+// o bloqueio sozinho quando a aba é ocultada; por isso ele é pedido de novo
+// ao voltar para a aba.
+
+let wakeLockSentinel = null;
+
+async function acquireWakeLock() {
+  if (typeof navigator === "undefined" || !navigator.wakeLock) return;
+  if (wakeLockSentinel || document.visibilityState === "hidden") return;
+
+  try {
+    const sentinel = await navigator.wakeLock.request("screen");
+    if (timerInterval === null) {
+      // O cronômetro foi pausado enquanto o pedido estava em andamento.
+      sentinel.release().catch(() => {});
+      return;
+    }
+    wakeLockSentinel = sentinel;
+    sentinel.addEventListener("release", () => {
+      if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+    });
+  } catch (error) {
+    console.warn("Não foi possível manter a tela ligada:", error);
+  }
+}
+
+function releaseWakeLock() {
+  const sentinel = wakeLockSentinel;
+  wakeLockSentinel = null;
+  if (sentinel) sentinel.release().catch(() => {});
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && timerInterval !== null) {
+    acquireWakeLock();
+  }
+});
+
 function pauseTimer({ persist = true } = {}) {
+  releaseWakeLock();
   if (timerStartedAt !== null) {
     elapsedSeconds = Math.max(
       elapsedSeconds,
@@ -748,6 +803,7 @@ function restoreActiveSession() {
     }, 250);
   }
 
+  if (timerStartedAt !== null) acquireWakeLock();
   showNotice("Prática em andamento recuperada.");
 }
 
@@ -1104,6 +1160,51 @@ if (metronomeBpmInput) {
     if (sessionActive && pendingSessionPlan) {
       pendingSessionPlan.metronomeBpm = bpm;
       persistActiveSession();
+    }
+  });
+}
+
+// ---------- TAP TEMPO ----------
+
+const TAP_TEMPO_MAX_GAP_MS = 2000;
+let tapTimestamps = [];
+
+// Recebe os instantes (ms) dos toques e devolve o BPM pela média dos
+// intervalos dos 8 toques mais recentes, limitado a 40–240.
+function calculateTapTempo(timestamps) {
+  const recent = timestamps.slice(-8);
+  if (recent.length < 2) return null;
+
+  const intervals = recent.slice(1).map((time, index) => time - recent[index]);
+  const averageInterval =
+    intervals.reduce((total, value) => total + value, 0) / intervals.length;
+  if (!(averageInterval > 0)) return null;
+
+  const bpm = Math.round(60000 / averageInterval);
+  return Math.min(240, Math.max(40, bpm));
+}
+
+const tapTempoButton = document.getElementById("tapTempo");
+if (tapTempoButton) {
+  tapTempoButton.addEventListener("click", () => {
+    const now = Date.now();
+    const lastTap = tapTimestamps[tapTimestamps.length - 1];
+    if (lastTap !== undefined && now - lastTap > TAP_TEMPO_MAX_GAP_MS) {
+      tapTimestamps = [];
+    }
+    tapTimestamps.push(now);
+
+    const bpm = calculateTapTempo(tapTimestamps);
+    if (bpm === null) {
+      if (metronomeHelp) {
+        metronomeHelp.textContent = "Toque mais uma vez para medir o andamento.";
+      }
+      return;
+    }
+
+    if (metronomeBpmInput) {
+      metronomeBpmInput.value = String(bpm);
+      metronomeBpmInput.dispatchEvent(new Event("change"));
     }
   });
 }
@@ -2034,6 +2135,29 @@ function renderGoalEvolution() {
   }
 }
 
+// Dias seguidos com pelo menos uma prática de 1 minuto. Se hoje ainda não
+// praticou, a sequência de ontem continua valendo até o fim do dia.
+function calculatePracticeStreak(sessionList, referenceDate = new Date()) {
+  const practicedDays = new Set();
+  sessionList.forEach(session => {
+    const timestamp = getSessionTimestamp(session);
+    if (timestamp === null || Number(session.duration || 0) < 60) return;
+    practicedDays.add(getLocalDayStart(new Date(timestamp)));
+  });
+
+  let cursor = getLocalDayStart(referenceDate);
+  if (!practicedDays.has(cursor)) {
+    cursor = getLocalDayStartOffset(-1, referenceDate);
+  }
+
+  let streak = 0;
+  while (practicedDays.has(cursor)) {
+    streak += 1;
+    cursor = getLocalDayStartOffset(-1, new Date(cursor));
+  }
+  return streak;
+}
+
 function renderStudyStatistics() {
   const now = new Date();
   const todayStart = getLocalDayStart(now);
@@ -2062,6 +2186,12 @@ function renderStudyStatistics() {
   if (dailyElement) dailyElement.textContent = formatStudyDuration(dailySeconds);
   if (weeklyElement) weeklyElement.textContent = formatStudyDuration(weeklySeconds);
   if (monthlyElement) monthlyElement.textContent = formatStudyDuration(monthlySeconds);
+
+  const streakElement = document.getElementById("practiceStreak");
+  if (streakElement) {
+    const streak = calculatePracticeStreak(sessions, now);
+    streakElement.textContent = streak === 1 ? "1 dia" : `${streak} dias`;
+  }
 
   renderInstrumentRanking(monthStart, monthEnd);
   renderGoalEvolution();
@@ -2130,6 +2260,10 @@ async function compressImage(file) {
 
   const context = canvas.getContext("2d");
 
+  // JPEG não tem transparência: sem fundo branco, pixels transparentes
+  // (comum em PNG) viram preto ao salvar.
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
 
@@ -2371,11 +2505,34 @@ function deleteInstrument(id) {
   }
 
   const previousInstruments = [...instruments];
+  const previousGoals = practiceGoals;
+  const hasIndividualGoal = Object.prototype.hasOwnProperty.call(
+    practiceGoals.instruments,
+    id
+  );
 
   instruments = instruments.filter(instrument => instrument.id !== id);
 
+  if (hasIndividualGoal) {
+    const remainingInstrumentGoals = { ...practiceGoals.instruments };
+    delete remainingInstrumentGoals[id];
+    practiceGoals = { ...practiceGoals, instruments: remainingInstrumentGoals };
+
+    // Metas são gravadas antes dos instrumentos: se a gravação de metas falhar,
+    // nada é alterado e o instrumento continua na lista.
+    if (!saveGoals()) {
+      instruments = previousInstruments;
+      practiceGoals = previousGoals;
+      return;
+    }
+  }
+
   if (!saveInstruments()) {
     instruments = previousInstruments;
+    if (hasIndividualGoal) {
+      practiceGoals = previousGoals;
+      saveGoals();
+    }
     return;
   }
 
@@ -2869,12 +3026,22 @@ function renderShows() {
       duplicateButton.className = "btn btn-secondary";
       duplicateButton.textContent = "Duplicar";
       duplicateButton.addEventListener("click", () => duplicateShow(show));
+      const calendarButton = document.createElement("button");
+      calendarButton.type = "button";
+      calendarButton.className = "btn btn-secondary";
+      calendarButton.textContent = "Calendário";
+      calendarButton.addEventListener("click", () => exportShowToCalendar(show));
       const deleteButton = document.createElement("button");
       deleteButton.type = "button";
       deleteButton.className = "btn btn-danger";
       deleteButton.textContent = "Excluir";
       deleteButton.addEventListener("click", () => deleteShow(show.id));
-      actions.append(printButton, exportButton, shareButton, editButton, duplicateButton, deleteButton);
+      const stageButton = document.createElement("button");
+      stageButton.type = "button";
+      stageButton.className = "btn btn-secondary";
+      stageButton.textContent = "Modo palco";
+      stageButton.addEventListener("click", () => openStageMode(show));
+      actions.append(printButton, exportButton, shareButton, calendarButton, stageButton, editButton, duplicateButton, deleteButton);
       header.append(heading, actions);
 
       const body = document.createElement("div");
@@ -3038,6 +3205,138 @@ function exportShowSetlistCsv(show) {
     console.error("Erro ao exportar setlist:", error);
     showNotice("Não foi possível exportar a setlist.", "error");
   }
+}
+
+function exportShowToCalendar(show) {
+  try {
+    window.SONORA_DATA_TOOLS.exportShowIcs(
+      `sonora-show-${String(show.name).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${show.date || "sem-data"}.ics`,
+      show
+    );
+    showNotice("Evento do show gerado. Abra o arquivo para adicioná-lo ao calendário.");
+  } catch (error) {
+    console.error("Erro ao gerar evento do show:", error);
+    showNotice(error.message || "Não foi possível gerar o evento do show.", "error");
+  }
+}
+
+// ---------- MODO PALCO ----------
+// Tela cheia com uma música por vez, letra grande e navegação por toque,
+// botões ou setas do teclado. Feita para ler a setlist no palco.
+
+function getStageSongIndex(current, delta, total) {
+  if (total <= 0) return 0;
+  return Math.min(total - 1, Math.max(0, current + delta));
+}
+
+let activeStageOverlay = null;
+let stageKeyHandler = null;
+let stageWakeLock = null;
+
+async function keepStageScreenOn() {
+  if (typeof navigator === "undefined" || !navigator.wakeLock) return;
+  try {
+    const sentinel = await navigator.wakeLock.request("screen");
+    if (!activeStageOverlay) {
+      sentinel.release().catch(() => {});
+      return;
+    }
+    stageWakeLock = sentinel;
+  } catch (error) {
+    console.warn("Não foi possível manter a tela ligada no modo palco:", error);
+  }
+}
+
+function closeStageMode() {
+  if (!activeStageOverlay) return;
+  document.removeEventListener("keydown", stageKeyHandler);
+  stageKeyHandler = null;
+  activeStageOverlay.remove();
+  activeStageOverlay = null;
+  if (stageWakeLock) {
+    const sentinel = stageWakeLock;
+    stageWakeLock = null;
+    sentinel.release().catch(() => {});
+  }
+}
+
+function openStageMode(show) {
+  const setlist = show.setlist || [];
+  if (setlist.length === 0) {
+    showNotice("Este show ainda não tem músicas na setlist.", "error");
+    return;
+  }
+
+  closeStageMode();
+  let index = 0;
+
+  const overlay = document.createElement("div");
+  overlay.className = "stage-mode";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", `Modo palco: ${show.name}`);
+
+  const counter = document.createElement("p");
+  counter.className = "stage-counter";
+  const title = document.createElement("h2");
+  title.className = "stage-title";
+  const meta = document.createElement("p");
+  meta.className = "stage-meta";
+  const notes = document.createElement("p");
+  notes.className = "stage-notes";
+
+  const nav = document.createElement("div");
+  nav.className = "stage-nav";
+  const previousButton = document.createElement("button");
+  previousButton.type = "button";
+  previousButton.className = "btn btn-secondary";
+  previousButton.textContent = "← Anterior";
+  const nextButton = document.createElement("button");
+  nextButton.type = "button";
+  nextButton.className = "btn";
+  nextButton.textContent = "Próxima →";
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "btn btn-secondary";
+  closeButton.textContent = "Fechar";
+  nav.append(previousButton, nextButton, closeButton);
+
+  function render() {
+    const song = setlist[index];
+    counter.textContent = `${index + 1} / ${setlist.length}`;
+    title.textContent = song.title;
+    meta.textContent = [
+      song.bpm ? `${song.bpm} BPM` : "",
+      song.click === "sim" ? "Clique ligado" : "",
+      song.instruments || ""
+    ].filter(Boolean).join(" • ");
+    notes.textContent = song.notes || "";
+    previousButton.disabled = index === 0;
+    nextButton.disabled = index === setlist.length - 1;
+  }
+
+  function move(delta) {
+    index = getStageSongIndex(index, delta, setlist.length);
+    render();
+  }
+
+  previousButton.addEventListener("click", () => move(-1));
+  nextButton.addEventListener("click", () => move(1));
+  closeButton.addEventListener("click", closeStageMode);
+
+  stageKeyHandler = event => {
+    if (event.key === "ArrowLeft") move(-1);
+    if (event.key === "ArrowRight") move(1);
+    if (event.key === "Escape") closeStageMode();
+  };
+  document.addEventListener("keydown", stageKeyHandler);
+
+  overlay.append(counter, title, meta, notes, nav);
+  document.body.appendChild(overlay);
+  activeStageOverlay = overlay;
+  render();
+  nextButton.focus();
+  keepStageScreenOn();
 }
 
 function printShow(show) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "sonora-v1";
+const CACHE_NAME = "sonora-v2";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -6,7 +6,10 @@ const APP_FILES = [
   "./script.js",
   "./data-tools.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./apple-touch-icon.png"
 ];
 
 self.addEventListener("install", event => {
